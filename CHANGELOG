@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.8.4
+
+### Fixed
+- `rdrp-motif-search`, `marker-search`, `annotate-prot`: pass the inclusion E-value to pyhmmer as `incE`/`incdomE` instead of only the reporting `E`, so `-e`, `--inc-evalue` and `--evalue` now govern which domains are included; previously the pyhmmer default of 0.01 always applied, so values above 0.01 had no effect and borderline domains (i-Evalue 0.001-0.01) were still reported under the 0.001 default of `marker-search`.
+- `search_hmmdb`: explicit `pyhmmer_hmmsearch_args` now override the thresholds derived from `inc_e`/`mscore` instead of raising a duplicate-argument error, and the argument no longer defaults to a shared mutable dict.
+
+### Added
+- `rdrp-motif-search`: `-mla`/`--min-ali-len` (default 10, hmmsearch only) sets the minimal alignment length of reported motif matches; it was previously fixed at 10, which excluded short narrow-motif profiles.
+
+### Changed
+- Data bundle (new Zenodo version, pending publication; `get-data` keeps the 2026-10-26 bundle until then): the `rvmt_motifs` database keeps its 1,167 long RVMT motif profiles and now carries 1,214 narrow motif A/B/C core feature tracks (871 on those profiles, plus 343 added narrow Pfam/CDD/literature profiles), so `rdrp-motif-search` projects narrow cores while keeping the sensitivity of the longer profiles.
+
 ## v0.8.3
 
 ### Added
