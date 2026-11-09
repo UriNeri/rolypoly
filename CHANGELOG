@@ -10,7 +10,8 @@
 - `rdrp-motif-search`: `-mla`/`--min-ali-len` (default 10, hmmsearch only) sets the minimal alignment length of reported motif matches; it was previously fixed at 10, which excluded short narrow-motif profiles.
 
 ### Changed
-- Data bundle (new Zenodo version, pending publication; `get-data` keeps the 2026-10-26 bundle until then): the `rvmt_motifs` database keeps its 1,167 long RVMT motif profiles and now carries 1,214 narrow motif A/B/C core feature tracks (871 on those profiles, plus 343 added narrow Pfam/CDD/literature profiles), so `rdrp-motif-search` projects narrow cores while keeping the sensitivity of the longer profiles.
+- `get-data`: resolve the newest published bundle through the Zenodo concept record (10.5281/zenodo.21639933), so later bundle versions need no code change; the bundle version current at this release (10.5281/zenodo.24080150) and the NERSC mirror remain as fallbacks.
+- Data bundle 2026-11-09 (Zenodo 10.5281/zenodo.24080150): the `rvmt_motifs` database keeps its 1,167 long RVMT motif profiles and now carries 1,214 narrow motif A/B/C core feature tracks (871 on those profiles, plus 343 added narrow Pfam/CDD/literature profiles), so `rdrp-motif-search` projects narrow cores while keeping the sensitivity of the longer profiles.
 
 ## v0.8.3
 

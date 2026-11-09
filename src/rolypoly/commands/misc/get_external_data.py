@@ -11,15 +11,51 @@ global tools
 tools = []
 
 # The release date is recorded inside the bundle README. Keep the public
-# archive name stable at both mirrors; Zenodo is authoritative and NERSC is
-# retained as the fallback mirror.
+# archive name stable at all mirrors. Zenodo is authoritative: the concept ID
+# below resolves to the newest published bundle version, so a release does not
+# need to change when a new bundle is published. ZENODO_DATA_URL pins the
+# version that was current at release time and is used if that lookup fails.
+# NERSC is retained as the last-resort mirror.
 NERSC_DATA_URL = (
     "https://portal.nersc.gov/dna/microbial/prokpubs/rolypoly/data/data.tar.gz"
 )
-ZENODO_DATA_URL = (
-    "https://zenodo.org/records/23664735/files/data.tar.gz?download=1"
+ZENODO_CONCEPT_ID = "21639933"
+ZENODO_LATEST_RECORD_API = (
+    f"https://zenodo.org/api/records/{ZENODO_CONCEPT_ID}/versions/latest"
 )
-DATA_URLS = (ZENODO_DATA_URL, NERSC_DATA_URL)
+ZENODO_DATA_URL = (
+    "https://zenodo.org/records/24080150/files/data.tar.gz?download=1"
+)
+DATA_ARCHIVE_NAME = "data.tar.gz"
+
+
+def latest_zenodo_data_url(logger=None) -> str | None:
+    """Return the download URL of the newest published bundle, or None if the lookup fails."""
+    import requests
+
+    try:
+        response = requests.get(ZENODO_LATEST_RECORD_API, timeout=(10, 30))
+        response.raise_for_status()
+        record = response.json()
+        url = next(
+            entry["links"]["self"]
+            for entry in record["files"]
+            if entry["key"] == DATA_ARCHIVE_NAME
+        )
+    except (OSError, requests.RequestException, KeyError, StopIteration, ValueError) as e:
+        if logger:
+            logger.warning(f"Could not resolve the latest Zenodo bundle: {e}")
+        return None
+    if logger:
+        version = record.get("metadata", {}).get("version", "unknown")
+        logger.info(f"Latest Zenodo bundle: record {record.get('id')}, version {version}")
+    return url
+
+
+def data_source_urls(latest_url: str | None = None) -> tuple[str, ...]:
+    """Ordered download sources: latest Zenodo version, pinned Zenodo version, NERSC mirror."""
+    ordered = [latest_url, ZENODO_DATA_URL, NERSC_DATA_URL]
+    return tuple(dict.fromkeys(url for url in ordered if url))
 
 
 @command(name="get-data")
@@ -100,7 +136,7 @@ def get_data(info, rolypoly_data, log_file, log_level):
     logger.info("Downloading data tarball...")
     tar_path = ROLYPOLY_DATA / "data.tar.gz"
     downloaded = False
-    for url in DATA_URLS:
+    for url in data_source_urls(latest_zenodo_data_url(logger)):
         try:
             logger.info(f"Trying data source: {url}")
             with requests.get(url, stream=True, timeout=(30, 120)) as response:
