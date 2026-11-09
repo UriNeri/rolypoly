@@ -28,6 +28,7 @@ rolypoly rdrp-motif-search [OPTIONS]
 - `-o`, `--output`: Output directory path (type: `TEXT`; default: `./rdrp_motif_search_output`)
 - `-e`, `--evalue`: E-value threshold for motif searches (type: `FLOAT`; default: `0.01`)
 - `--min-score`: Minimum score threshold for motif matches (type: `FLOAT`)
+- `-mla`, `--min-ali-len`: Minimal alignment length for including a motif match in the results (hmmsearch only) (type: `INTEGER`; default: `10`)
 - `--max-distance`: Maximum distance between motifs in amino acids (type: `INTEGER`; default: `250`)
 - `--search-tool`: No description provided. (type: `CHOICE`; default: `hmmsearch`)
 - `--aa-method`: Method for amino acid translation from nucleotides (type: `CHOICE`; default: `six_frame`)

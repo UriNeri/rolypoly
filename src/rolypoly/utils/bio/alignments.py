@@ -304,7 +304,7 @@ def search_hmmdb(
     full_qseq=False,
     ali_str=False,
     output_format="modomtblout",
-    pyhmmer_hmmsearch_args={},
+    pyhmmer_hmmsearch_args=None,
     include_alignment_path=False,
 ):
     """Search an HMM database using pyhmmer.
@@ -318,7 +318,7 @@ def search_hmmdb(
       output(str): Path where the output file will be written
       threads(int): Number of CPU threads to use for the search
       logger(logging.Logger, optional): Logger object for debug messages.
-      inc_e(float, optional): Inclusion E-value threshold for reporting domains.
+      inc_e(float, optional): Inclusion E-value threshold; applied to the per-target (``E``, ``incE``) and per-domain (``incdomE``) pyhmmer thresholds, so only domains passing it are reported.
       mscore(float, optional): Minimum score threshold for reporting domains.
       min_ali_len(int, optional): Minimum alignment length for reporting domains.
       match_region(bool, optional): Include aligned region in output. Only works with modomtblout format.
@@ -334,7 +334,7 @@ def search_hmmdb(
     Note:
       The modomtblout format is a modified domain table output that includes additional columns (like coverage, alignment string, query sequence, etc).
       match_region, full_qseq, and ali_str only work with modomtblout format.
-      pyhmmer_hmmsearch_args(dict, optional): Additional arguments to pass to pyhmmer.hmmsearch. (Default value = {})
+      pyhmmer_hmmsearch_args(dict, optional): Additional arguments to pass to pyhmmer.hmmsearch; they override the thresholds derived from inc_e and mscore. (Default value = None)
 
     Example:
       ### Basic search with default parameters
@@ -428,14 +428,19 @@ def search_hmmdb(
                 )
                 + "\n"
             )
+        search_kwargs = {
+            "T": mscore,
+            "E": inc_e,
+            "incE": inc_e,
+            "incdomE": inc_e,
+            **(pyhmmer_hmmsearch_args or {}),
+        }
         with pyhmmer.plan7.HMMFile(db_path) as hmms:
             for hits in pyhmmer.hmmsearch(
                 hmms,
                 seqs,
                 cpus=threads,
-                T=mscore,
-                E=inc_e,
-                **pyhmmer_hmmsearch_args,
+                **search_kwargs,
             ):
                 if output_format != "modomtblout":
                     # writes hits

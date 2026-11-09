@@ -51,6 +51,7 @@ class RdRpMotifSearchConfig(BaseConfig):
 
         self.evalue = kwargs.get("evalue", 1e-2)
         self.min_score = kwargs.get("min_score", None)
+        self.min_ali_len = kwargs.get("min_ali_len", 10)
         self.max_distance = kwargs.get("max_distance", 250)
         self.aa_method = kwargs.get("aa_method", "six_frame")
         self.min_orf_length = kwargs.get("min_orf_length", 15)
@@ -116,6 +117,12 @@ class RdRpMotifSearchConfig(BaseConfig):
     default=None,
     type=float,
     help="Minimum score threshold for motif matches",
+)
+@option(
+    "-mla",
+    "--min-ali-len",
+    default=10,
+    help="Minimal alignment length for including a motif match in the results (hmmsearch only)",
 )
 @option(
     "--max-distance",
@@ -194,6 +201,7 @@ def rdrp_motif_search(
     memory,
     evalue,
     min_score,
+    min_ali_len,
     max_distance,
     search_tool,
     aa_method,
@@ -234,6 +242,7 @@ def rdrp_motif_search(
             memory=ensure_memory(memory)["giga"],
             evalue=evalue,
             min_score=min_score,
+            min_ali_len=min_ali_len,
             max_distance=max_distance,
             search_tool=search_tool,
             aa_method=aa_method,
@@ -417,6 +426,7 @@ def search_motifs(
             ali_str=True,
             inc_e=config.evalue,
             mscore=None,  # Use E-value filtering
+            min_ali_len=config.min_ali_len,
             include_alignment_path=retain_path,
         )
     if config.search_tool == "mmseqs":
