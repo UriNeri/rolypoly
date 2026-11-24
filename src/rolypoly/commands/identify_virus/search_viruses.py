@@ -80,7 +80,7 @@ def get_builtin_virus_db_paths(datadir):
 @click.option(
     "-al",
     "--mmseqs-min-aln-len",
-    default=95,
+    default=195,
     help="Minimum alignment length for MMseqs2 search)",
 )
 def nucleic_search(
