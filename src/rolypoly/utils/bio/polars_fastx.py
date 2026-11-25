@@ -1086,7 +1086,8 @@ def enrich_protein_coordinates(hits, metadata, *, allow_original_ids=False):
     Supports HMMER query alignment coordinates and normalized BLAST tabular
     coordinates (DIAMOND blastp / MMseqs protein searches). Subject coordinates
     are never used to infer the nucleotide query's strand. Original fields stay
-    unchanged. Protein-only inputs carry null genomic coordinates.
+    unchanged. Protein-only inputs carry null genomic coordinates. Lazy metadata
+    is joined before collection, avoiding full-size Python alias dictionaries.
     """
     from rolypoly.utils.bio.interval_ops import amino_to_nucleotide
 
@@ -1097,7 +1098,53 @@ def enrich_protein_coordinates(hits, metadata, *, allow_original_ids=False):
         a, b = "qstart", "qend"
     else:
         a, b = "start", "end"
-    additions = list(metadata.columns) + ["aa_start", "aa_end", "nt_start", "nt_end", "coordinate_system"]
+    metadata_columns = (
+        metadata.collect_schema().names()
+        if isinstance(metadata, pl.LazyFrame)
+        else metadata.columns
+    )
+    additions = list(metadata_columns) + ["aa_start", "aa_end", "nt_start", "nt_end", "coordinate_system"]
+    if isinstance(metadata, pl.LazyFrame):
+        if allow_original_ids:
+            raise ValueError("Original-ID aliases require eager translation metadata")
+        work = hits.drop([c for c in additions if c in hits.columns]).lazy().with_columns(
+            pl.col(query).str.split(" ").list.first().alias("search_query_id")
+        ).with_columns(
+            pl.col("search_query_id").alias("translation_id")
+        ).join(metadata, on="translation_id", how="left", validate="m:1")
+        aa_start = pl.col(a).cast(pl.Int64)
+        aa_end = pl.col(b).cast(pl.Int64)
+        valid = (
+            pl.col("translation_method").is_not_null()
+            & (aa_start >= 1)
+            & (aa_end >= aa_start)
+            & (aa_end <= pl.col("translation_length_aa"))
+        )
+        if not work.filter(~valid).limit(1).collect().is_empty():
+            raise ValueError("Missing translation metadata or invalid protein query interval")
+        forward = pl.col("strand") == 1
+        nt_start = (
+            pl.when(pl.col("translation_nt_start").is_null())
+            .then(pl.lit(None, dtype=pl.Int64))
+            .when(forward)
+            .then(pl.col("translation_nt_start") + (aa_start - 1) * 3)
+            .otherwise(pl.col("translation_nt_end") - aa_end * 3 + 1)
+        )
+        nt_end = (
+            pl.when(pl.col("translation_nt_end").is_null())
+            .then(pl.lit(None, dtype=pl.Int64))
+            .when(forward)
+            .then(pl.col("translation_nt_start") + aa_end * 3 - 1)
+            .otherwise(pl.col("translation_nt_end") - (aa_start - 1) * 3)
+        )
+        return work.with_columns(
+            aa_start.alias("aa_start"),
+            aa_end.alias("aa_end"),
+            nt_start.alias("nt_start"),
+            nt_end.alias("nt_end"),
+            pl.lit("1-based-inclusive").alias("coordinate_system"),
+        ).collect()
+
     # MMseqs2 parses NCBI local IDs and omits their lcl| prefix. Retain
     # the search label while joining through an unambiguous canonical ID.
     aliases = {key: key for key in metadata["translation_id"]}

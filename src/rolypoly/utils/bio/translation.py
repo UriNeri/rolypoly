@@ -987,6 +987,8 @@ def translate(sequence: str, genetic_code: int = 11) -> str:
     return translated
 
 
+LARGE_SIX_FRAME_STREAMING_THRESHOLD = 256 * 1024**2
+
 TRANSLATION_SCHEMA = {
     "translation_id": pl.String, "source_seq_id": pl.String,
     "contig_length": pl.Int64, "translation_length_aa": pl.Int64,
@@ -1198,7 +1200,6 @@ def translation_file_digest(path):
 
 
 def write_translation_manifest(input_fasta, output_dir, signature, reused_from=None):
-    import hashlib
     import json
 
     output_dir = Path(output_dir)
@@ -1214,12 +1215,178 @@ def write_translation_manifest(input_fasta, output_dir, signature, reused_from=N
     (output_dir / "translation_manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
 
 
+def normalize_six_frame_output_streaming(
+    input_fasta, protein_fasta, output_dir, parameters, batch_size=10_000
+):
+    """Write a six-frame translation bundle without materializing all rows.
+
+    The native six-frame defline already contains the canonical translation ID,
+    so no global ID-renaming pass is needed. Source headers and lengths are kept
+    once per contig, while translated metadata and GFF records are written in
+    bounded batches. The returned lazy frame reads the completed metadata TSV.
+    """
+    import re
+    import shutil
+    from urllib.parse import quote, unquote
+
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    raw_dir = output_dir / "tool_outputs"
+    raw_dir.mkdir(exist_ok=True)
+    raw_fasta = raw_dir / "predicted_orfs.faa"
+    if Path(protein_fasta).resolve() != raw_fasta.resolve():
+        shutil.copyfile(protein_fasta, raw_fasta)
+    canonical_fasta = output_dir / "predicted_orfs.faa"
+    if Path(protein_fasta).resolve() != canonical_fasta.resolve():
+        shutil.copyfile(raw_fasta, canonical_fasta)
+    (raw_dir / "predicted_orfs.gff").unlink(missing_ok=True)
+
+    source_headers = {
+        header.split()[0]: header
+        for header, _ in translation_records(input_fasta)
+    }
+    lengths = {}
+    for header, sequence in translation_records(input_fasta):
+        key = header.split()[0]
+        if key in lengths:
+            raise ValueError(
+                f"Duplicate contig ID prevents unambiguous coordinate mapping: {key}"
+            )
+        lengths[key] = len(sequence)
+
+    metadata_path = output_dir / "translation_metadata.tsv"
+    gff_path = output_dir / "predicted_orfs.gff"
+    first_batch = True
+    batch = []
+    gff_batch = []
+    gff_contig = None
+    seen = set()
+
+    def flush_gff(gff_handle):
+        nonlocal gff_batch
+        from rolypoly.utils.bio.polars_fastx import convert_record_to_gff3_record
+
+        for row in sorted(
+            gff_batch,
+            key=lambda row: (
+                0 if row["strand"] == 1 else 1,
+                row["translation_nt_start"]
+                if row["strand"] == 1
+                else abs(row["frame_id"]),
+                row["translation_nt_end"]
+                if row["strand"] == 1
+                else row["translation_nt_end"],
+                row["translation_id"],
+            ),
+        ):
+            gff_handle.write(
+                convert_record_to_gff3_record(
+                    {
+                        "sequence_id": quote(row["source_seq_id"], safe="_.:-"),
+                        "source": "six-frame",
+                        "type": "translated_region",
+                        "start": row["translation_nt_start"],
+                        "end": row["translation_nt_end"],
+                        "score": ".",
+                        "strand": "+" if row["strand"] == 1 else "-",
+                        "phase": ".",
+                        "ID": row["translation_id"],
+                        "original_translation_id": row["original_translation_id"],
+                        "frame_id": row["frame_id"],
+                    },
+                    default_source="six-frame",
+                    default_type="translated_region",
+                    default_score=".",
+                )
+                + "\n"
+            )
+        gff_batch = []
+
+    def flush(metadata_handle):
+        nonlocal first_batch, batch
+        if not batch:
+            return
+        frame = pl.DataFrame(batch, schema=TRANSLATION_SCHEMA, orient="row")
+        frame = frame.with_columns(
+            pl.col("translation_id").alias("translation_label"),
+            pl.lit(None, dtype=pl.Int64).alias("orf_ordinal"),
+        )
+        frame.write_csv(
+            metadata_handle, separator="\t", include_header=first_batch
+        )
+        first_batch = False
+        batch = []
+
+    with metadata_path.open("w") as metadata_handle, gff_path.open("w") as gff_handle:
+        gff_handle.write("##gff-version 3\n")
+        for header, sequence in translation_records(protein_fasta):
+            key = header.split()[0]
+            if key in seen:
+                raise ValueError(f"Duplicate translation ID: {key}")
+            seen.add(key)
+            match = re.fullmatch(r"(.+)_frame_([pm])([123])", key)
+            if match:
+                contig = unquote(match[1])
+                frame = int(match[3]) * (1 if match[2] == "p" else -1)
+            else:
+                match = re.fullmatch(r"(.+)_frame=([+-]?[123])", key)
+                if not match:
+                    raise ValueError(f"Unrecognized six-frame header: {header}")
+                contig, frame = match[1], int(match[2])
+            direction = 1 if frame > 0 else -1
+            length = lengths[contig]
+            lo = (
+                abs(frame)
+                if direction == 1
+                else length - abs(frame) + 2 - len(sequence) * 3
+            )
+            hi = lo + len(sequence) * 3 - 1
+            if not 1 <= lo <= hi <= length:
+                raise ValueError(f"Translation outside contig bounds: {key}")
+            row = dict.fromkeys(TRANSLATION_SCHEMA)
+            row.update(
+                translation_id=key,
+                source_seq_id=contig,
+                contig_length=length,
+                translation_length_aa=len(sequence),
+                translation_method="six-frame",
+                translation_nt_start=lo,
+                translation_nt_end=hi,
+                strand=direction,
+                frame_id=frame,
+                original_translation_id=key,
+                original_header=header,
+                original_source_header=source_headers[contig],
+                prediction_attributes="{}",
+            )
+            if gff_contig is not None and contig != gff_contig:
+                flush_gff(gff_handle)
+            gff_contig = contig
+            gff_batch.append(row)
+            batch.append(row)
+            if len(batch) >= batch_size:
+                flush(metadata_handle)
+        flush(metadata_handle)
+        flush_gff(gff_handle)
+
+    write_translation_manifest(
+        input_fasta, output_dir, translation_signature("six-frame", parameters)
+    )
+    return pl.scan_csv(
+        metadata_path,
+        separator="\t",
+        schema_overrides={**TRANSLATION_SCHEMA, "orf_ordinal": pl.Int64},
+    )
+
+
 def normalize_translation_output(input_fasta, protein_fasta, output_dir, method, parameters):
     """Preserve native output and produce a canonical FASTA/GFF/mapping bundle.
 
     Ordinals are local to each parent contig and ordered by genomic position.
     Frames have explicit signed labels. Original complete headers and GFF records
     stay in the mapping even when a search backend discards header descriptions.
+    Large six-frame inputs use bounded metadata/GFF writes and return a lazy
+    metadata frame; other methods retain the eager DataFrame API.
     """
     import shutil
     from collections import defaultdict
@@ -1240,6 +1407,14 @@ def normalize_translation_output(input_fasta, protein_fasta, output_dir, method,
                 if not path.is_relative_to(output_dir.resolve()) or not path.is_file() or translation_file_digest(path) != digest:
                     raise ValueError("Existing translation bundle was modified; regenerate it")
             return pl.read_csv(output_dir / "translation_metadata.tsv", separator="\t", schema_overrides={**TRANSLATION_SCHEMA, "orf_ordinal": pl.Int64})
+    if (
+        method == "six-frame"
+        and Path(protein_fasta).stat().st_size
+        > LARGE_SIX_FRAME_STREAMING_THRESHOLD
+    ):
+        return normalize_six_frame_output_streaming(
+            input_fasta, protein_fasta, output_dir, parameters
+        )
     metadata = build_translation_metadata(input_fasta, protein_fasta, method)
     raw_dir = output_dir / "tool_outputs"
     raw_dir.mkdir(exist_ok=True)
