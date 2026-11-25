@@ -881,6 +881,7 @@ def cluster(
             min_query_coverage=min_query_coverage,
             cluster_mode=2,
             logger=logger,
+            temp_dir=temp_dir,
         )
 
         if assignments.is_empty():

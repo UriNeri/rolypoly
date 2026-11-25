@@ -445,6 +445,12 @@ ratios and performance have not been benchmarked.
 - `-g`, `--log-file`: Path to the log file. (type: `FILE`; default: `rolypoly.log`)
 <!-- END GENERATED CLI OPTIONS -->
 
+With the default `--cluster-backend linclust`, `--temp-dir` is also used for the
+private MMseqs2 clustering work directory, and missing parent directories are
+created. Choose a writable filesystem with sufficient free space for the query,
+clustering database, and internal scratch files. Without `--temp-dir`, roll
+creates its work directory under the output directory.
+
 ## Poly-A-selected library warning
 
 !!! warning "Poly(A) selection does not guarantee safe trimming"

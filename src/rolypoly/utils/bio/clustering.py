@@ -1162,13 +1162,15 @@ def compute_ani_linclust(
     min_query_coverage: float = 99.0,
     cluster_mode: int = 2,
     logger: logging.Logger | None = None,
+    temp_dir: Union[str, Path, None] = None,
 ) -> pl.DataFrame:
     """Cluster sequences with MMseqs2 easy-linclust and return assignments.
 
     Unlike the other ANI backends, this directly runs the external MMseqs
     clustering tool rather than computing an all-vs-all edge table first.
     The output is converted into the standard cluster assignment schema so
-    the rest of the pipeline can keep writing the same files.
+    the rest of the pipeline can keep writing the same files. When temp_dir
+    is supplied, all MMseqs2 scratch files are created beneath that directory.
     """
     from rolypoly.utils.bio.polars_fastx import frame_to_fastx, load_sequences
     from rolypoly.utils.various import run_command_comp
@@ -1199,7 +1201,11 @@ def compute_ani_linclust(
     coverage_threshold = max(min_target_coverage, min_query_coverage) / 100.0
     identity_threshold = min_identity / 100.0
 
-    with tempfile.TemporaryDirectory(prefix="rolypoly_linclust_") as tmpdir:
+    if temp_dir is not None:
+        Path(temp_dir).mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(
+        prefix="rolypoly_linclust_", dir=temp_dir
+    ) as tmpdir:
         tmpdir_path = Path(tmpdir)
         query_fasta = tmpdir_path / "query.fasta"
         cluster_prefix = tmpdir_path / "linclust"

@@ -41,6 +41,12 @@ MIUViG species-level vOTU standards.
     `conda-forge::leidenalg`. There is no Bioconda recipe in this repository;
     its release recipe must declare these runtime dependencies.
 
+When `--ani-backend linclust` is used, `--temp-dir` selects the parent for the
+private MMseqs2 working directory, including its query FASTA, output prefix,
+and internal scratch files. Missing parent directories are created. Without
+`--temp-dir`, the system temporary-directory default is used. The same behavior
+applies when `roll` uses the linclust backend.
+
 
 Examples:
   # Cluster a FASTA file with default pyskani + centroid
