@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- `marker-search`, `annotate-prot`: stream large six-frame translation metadata/GFF bundles and join marker-hit coordinates lazily, avoiding multi-gigabyte Python row and alias allocations after translation.
+- `cluster`, `roll`: honor `--temp-dir` for the MMseqs2 `linclust` working directory instead of always using the system temporary directory.
+- `read_cmscan_tblout`: return an empty frame, rather than raising, for a `--tblout` without hits.
+
 ## v0.8.4
 
 ### Fixed
