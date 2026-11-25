@@ -1446,6 +1446,10 @@ def read_cmscan_tblout(filename, **kwargs):
         pl.Int64, pl.Int64, pl.Utf8, pl.Utf8, pl.Int64, pl.Float64, pl.Float64,
         pl.Float64, pl.Float64, pl.Utf8, pl.Utf8,
     ]
+    # A scan without hits has only comment lines, which read_fwf cannot parse.
+    with open(filename) as handle:
+        if not any(line.strip() and not line.startswith("#") for line in handle):
+            return pl.DataFrame(schema=dict(zip(columns, dtypes)))
     return read_fwf(filename, columns=columns, dtypes=dtypes, **kwargs)
 
 
