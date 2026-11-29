@@ -1467,7 +1467,7 @@ def run_cmscan_chunked(
 
     ``cmscan --cpu N`` parallelizes over the models for one query sequence at a time, so it keeps
     most workers idle on large inputs (hours for ~380k contigs against 14 rRNA models).
-    Sequences are independent, so chunks run as separate single-CPU processes instead.
+    Sequences are independent, so ``split_fastx`` chunks run as separate single-CPU processes instead.
     Statistics are unchanged: cmscan computes E-values per query sequence (do not pass ``-Z``
     unless it is the same for every chunk). Each process loads the model index first
     (~30 s, ~0.4 GB for Rfam), so small inputs, below ``min_sequences``, run as one process.
@@ -1482,17 +1482,17 @@ def run_cmscan_chunked(
     Returns:
         bool: True if all cmscan runs succeeded.
     """
-    import gzip
     import shutil
     from concurrent.futures import ThreadPoolExecutor
     from pathlib import Path
 
+    from needletail import parse_fastx_file
+
+    from rolypoly.utils.bio.sequences import split_fastx
+
     params = {"noali": True, **(params or {})}
     tblout = Path(tblout)
-    fasta = Path(fasta)
-    opener = gzip.open if fasta.suffix == ".gz" else open
-    with opener(fasta, "rt") as handle:
-        n_sequences = sum(1 for line in handle if line.startswith(">"))
+    n_sequences = sum(1 for _ in parse_fastx_file(str(fasta)))
     chunks_n = min(threads, max_chunks)
     if chunks_n < 2 or n_sequences < min_sequences:
         return run_command_comp(
@@ -1505,15 +1505,7 @@ def run_cmscan_chunked(
 
     chunk_dir = tblout.with_suffix(".chunks")
     shutil.rmtree(chunk_dir, ignore_errors=True)
-    if not run_command_comp(
-        base_cmd="seqkit split2",
-        positional_args=[str(fasta)],
-        params={"p": chunks_n, "O": str(chunk_dir), "j": chunks_n},
-        check_output=False,
-        logger=logger,
-    ):
-        return False
-    chunks = sorted(chunk_dir.glob("*.part_*"))
+    chunks = split_fastx(fasta, chunk_dir, chunks_n)
 
     def scan(chunk):
         return run_command_comp(

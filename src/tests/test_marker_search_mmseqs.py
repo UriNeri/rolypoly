@@ -329,3 +329,17 @@ def test_marker_feature_projection_states_and_profile_gap_encodings(tmp_path):
         ).row(0, named=True)
         assert mixed_row["mapped_profile_states_1based"] == "1"
         assert mixed_row["deleted_profile_states_1based"] == "2"
+
+
+def test_split_fastx_is_lossless_and_skips_empty_parts(tmp_path):
+    from needletail import parse_fastx_file
+
+    from rolypoly.utils.bio.sequences import split_fastx
+
+    source = tmp_path / "in.fasta"
+    source.write_text("".join(f">s{i} d\nACGT{'A' * i}\n" for i in range(5)))
+    parts = split_fastx(source, tmp_path / "parts", parts=8)
+
+    assert len(parts) == 5
+    seen = sorted(r.id for part in parts for r in parse_fastx_file(str(part)))
+    assert seen == [f"s{i} d" for i in range(5)]

@@ -229,6 +229,44 @@ def clean_fasta_headers(
         raise Exception(f"Error filtering FASTA file {fasta_file}: {e}") from e
 
 
+def split_fastx(
+    input_file: Union[str, Path],
+    output_dir: Union[str, Path],
+    parts: int,
+    suffix: str = ".fasta",
+) -> List[Path]:
+    """Stream a FASTA/FASTQ file (plain or gzip) into ``parts`` FASTA files.
+
+    Records are dealt round-robin in a single pass, so memory use is constant and the parts have
+    similar sizes. Record order is not preserved across parts, and no part is created empty.
+
+    Args:
+        input_file: input FASTA/FASTQ path.
+        output_dir: directory for the parts (created if missing).
+        parts: maximum number of parts.
+        suffix: output suffix; a ``.gz`` ending gzips the parts.
+
+    Returns:
+        The paths of the parts that were written.
+    """
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    stem = Path(input_file).name.removesuffix(".gz").rsplit(".", 1)[0]
+    paths = [output_dir / f"{stem}.part_{i + 1:03d}{suffix}" for i in range(parts)]
+    handles: list = [None] * parts
+    try:
+        for index, record in enumerate(parse_fastx_file(str(input_file))):
+            part = index % parts
+            if handles[part] is None:
+                handles[part], _ = open_text_writer(paths[part])
+            handles[part].write(f">{record.id}\n{record.seq}\n")
+    finally:
+        for handle in handles:
+            if handle is not None:
+                handle.close()
+    return [path for path, handle in zip(paths, handles) if handle is not None]
+
+
 def filter_fasta_by_headers(
     fasta_file: Union[str, Path, Sequence[Union[str, Path]]],
     headers: Union[str, Path, Sequence[str], set[str]],
