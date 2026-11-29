@@ -1460,7 +1460,6 @@ def run_cmscan_chunked(
     threads,
     logger=None,
     params=None,
-    min_sequences=2000,
     max_chunks=16,
 ):
     """Run ``cmscan`` over a FASTA split into per-process chunks and merge the ``--tblout`` tables.
@@ -1470,7 +1469,8 @@ def run_cmscan_chunked(
     Sequences are independent, so ``split_fastx`` chunks run as separate single-CPU processes instead.
     Statistics are unchanged: cmscan computes E-values per query sequence (do not pass ``-Z``
     unless it is the same for every chunk). Each process loads the model index first
-    (~30 s, ~0.4 GB for Rfam), so small inputs, below ``min_sequences``, run as one process.
+    (~30 s, ~0.4 GB for Rfam); parts are dealt out in a single streaming pass, so inputs with
+    fewer sequences than chunks simply use fewer processes.
 
     Args:
         cm_db: pressed CM database (e.g. Rfam.cm; the ``.i1*`` files must exist).
@@ -1486,15 +1486,15 @@ def run_cmscan_chunked(
     from concurrent.futures import ThreadPoolExecutor
     from pathlib import Path
 
-    from needletail import parse_fastx_file
-
     from rolypoly.utils.bio.sequences import split_fastx
 
     params = {"noali": True, **(params or {})}
     tblout = Path(tblout)
-    n_sequences = sum(1 for _ in parse_fastx_file(str(fasta)))
-    chunks_n = min(threads, max_chunks)
-    if chunks_n < 2 or n_sequences < min_sequences:
+    chunk_dir = tblout.with_suffix(".chunks")
+    shutil.rmtree(chunk_dir, ignore_errors=True)
+    chunks = split_fastx(fasta, chunk_dir, min(threads, max_chunks))
+    if len(chunks) < 2:
+        shutil.rmtree(chunk_dir, ignore_errors=True)
         return run_command_comp(
             base_cmd="cmscan",
             positional_args=[str(cm_db), str(fasta)],
@@ -1502,11 +1502,7 @@ def run_cmscan_chunked(
             check_output=False,
             logger=logger,
         )
-
-    chunk_dir = tblout.with_suffix(".chunks")
-    shutil.rmtree(chunk_dir, ignore_errors=True)
-    chunks = split_fastx(fasta, chunk_dir, chunks_n)
-
+    chunks_n = len(chunks)
     def scan(chunk):
         return run_command_comp(
             base_cmd="cmscan",
