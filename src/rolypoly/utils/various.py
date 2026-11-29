@@ -1492,7 +1492,7 @@ def run_cmscan_chunked(
     tblout = Path(tblout)
     chunk_dir = tblout.with_suffix(".chunks")
     shutil.rmtree(chunk_dir, ignore_errors=True)
-    chunks = split_fastx(fasta, chunk_dir, min(threads, max_chunks))
+    chunks = split_fastx(fasta, chunk_dir, min(threads, max_chunks), logger=logger)
     if len(chunks) < 2:
         shutil.rmtree(chunk_dir, ignore_errors=True)
         return run_command_comp(

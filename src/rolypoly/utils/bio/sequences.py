@@ -234,6 +234,7 @@ def split_fastx(
     output_dir: Union[str, Path],
     parts: int,
     suffix: str = ".fasta",
+    logger: Optional[logging.Logger] = None,
 ) -> List[Path]:
     """Stream a FASTA/FASTQ file (plain or gzip) into ``parts`` FASTA files.
 
@@ -245,6 +246,7 @@ def split_fastx(
         output_dir: directory for the parts (created if missing).
         parts: maximum number of parts.
         suffix: output suffix; a ``.gz`` ending gzips the parts.
+        logger: if given, logs the total number of records and the number of parts written.
 
     Returns:
         The paths of the parts that were written.
@@ -254,9 +256,10 @@ def split_fastx(
     stem = Path(input_file).name.removesuffix(".gz").rsplit(".", 1)[0]
     paths = [output_dir / f"{stem}.part_{i + 1:03d}{suffix}" for i in range(parts)]
     handles: list = [None] * parts
+    total = 0
     try:
-        for index, record in enumerate(parse_fastx_file(str(input_file))):
-            part = index % parts
+        for total, record in enumerate(parse_fastx_file(str(input_file)), 1):
+            part = (total - 1) % parts
             if handles[part] is None:
                 handles[part], _ = open_text_writer(paths[part])
             handles[part].write(f">{record.id}\n{record.seq}\n")
@@ -264,7 +267,10 @@ def split_fastx(
         for handle in handles:
             if handle is not None:
                 handle.close()
-    return [path for path, handle in zip(paths, handles) if handle is not None]
+    written = [path for path, handle in zip(paths, handles) if handle is not None]
+    if logger:
+        logger.info("Split %s sequences from %s into %s parts", total, input_file, len(written))
+    return written
 
 
 def filter_fasta_by_headers(
