@@ -931,7 +931,7 @@ console = Console(width=150)
     type=str,
     default="RVMT,genomad",
     help="""comma separated list of databases to search against (or `all`), or path to a custom database. \n
-        options: NeoRdRp_v2.1, RdRp-scan, RVMT, Pfam_RTs_RdRp, genomad, all. Availability depends on the selected backend. \n
+        options: NeoRdRp_v2.1, RdRp-scan, RVMT, Pfam_RTs_RdRp, genomad (RNA virus markers), genomad_dna, genomad_plasmid, genomad_mixed_mge, genomad_mge (the last four sets combined), all. Availability depends on the selected backend. \n
         With hmmsearch, a custom path may be an HMM, an MSA, or a directory of either. With mmseqs2, provide an MMseqs database prefix.""",
 )
 @option(
@@ -1126,6 +1126,9 @@ def marker_search(
             "RVMT".lower(): hmmdbdir / "rvmt.hmm",
             "Pfam_RTs_RdRp".lower(): hmmdbdir / "pfam_rdrps_and_rts.hmm",
             "genomad".lower(): hmmdbdir / "genomad_rna_viral_markers.hmm",
+            "genomad_dna": hmmdbdir / "genomad_dna_viral_markers.hmm",
+            "genomad_plasmid": hmmdbdir / "genomad_plasmid_markers.hmm",
+            "genomad_mixed_mge": hmmdbdir / "genomad_mixed_mge_markers.hmm",
         },
         "mmseqs2": {
             "RdRp-scan".lower(): mmseqsdbdir / "rdrp_scan/rdrp_scan",
@@ -1133,6 +1136,9 @@ def marker_search(
             "Pfam_RTs_RdRp".lower(): mmseqsdbdir
             / "pfam_rdrps_and_rts/pfam_rdrps_and_rts",
             "genomad".lower(): mmseqsdbdir / "genomad/rna_viral_markers",
+            "genomad_dna": mmseqsdbdir / "genomad/dna_viral_markers",
+            "genomad_plasmid": mmseqsdbdir / "genomad/plasmid_markers",
+            "genomad_mixed_mge": mmseqsdbdir / "genomad/mixed_mge_markers",
         },
     }
     db_paths = database_paths_by_tool[config.search_tool]
@@ -1222,9 +1228,14 @@ def marker_search(
                 )
                 return
     else:
-        databases = [
-            db.strip() for db in requested_database.split(",") if db.strip()
-        ]
+        databases = []
+        for db in requested_database.split(","):
+            # genomad_mge: the non-RNA mobile-element marker sets (DNA virus, plasmid, mixed).
+            databases += (
+                ["genomad_dna", "genomad_plasmid", "genomad_mixed_mge"]
+                if db.strip().lower() == "genomad_mge"
+                else [db.strip()] * bool(db.strip())
+            )
         unsupported = [db for db in databases if db.lower() not in db_paths]
         if unsupported:
             raise ValueError(

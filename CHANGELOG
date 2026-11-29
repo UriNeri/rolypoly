@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Added
+- `marker-search`, `annotate-prot`: geNomad marker sets are split by specificity into RNA virus (default `genomad`), `genomad_dna`, `genomad_plasmid` and `genomad_mixed_mge`; `marker-search -db genomad_mge` searches the three non-RNA sets, and `annotate-prot` searches all four. Requires a data bundle built with the split sets.
+
 ### Fixed
 - `annotate-rna`: run `cmscan` over large inputs (>= 2000 sequences) as parallel per-chunk processes and merge the tables; a single `cmscan --cpu N` kept most workers idle. E-values are unchanged (cmscan computes them per query).
 - `marker-search`, `annotate-prot`: stream large six-frame translation metadata/GFF bundles and join marker-hit coordinates lazily, avoiding multi-gigabyte Python row and alias allocations after translation.

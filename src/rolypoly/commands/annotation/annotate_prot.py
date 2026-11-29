@@ -31,6 +31,14 @@ def init_output_files_table() -> pl.DataFrame:
 global output_files
 output_files = init_output_files_table()
 
+# geNomad marker sets by database key: HMM/info-table stem and MMseqs2 profile DB name.
+GENOMAD_MARKER_SETS = {
+    "genomad": "genomad_rna_viral_markers",
+    "genomad_dna": "genomad_dna_viral_markers",
+    "genomad_plasmid": "genomad_plasmid_markers",
+    "genomad_mixed_mge": "genomad_mixed_mge_markers",
+}
+
 #schemas
 INFO_TABLE_SPECS = {
     "nvpc": {
@@ -41,21 +49,23 @@ INFO_TABLE_SPECS = {
         "columns": ["profile_accession", "Name", "Description", "neff", "nseq"],
         "read_csv_kwargs": {"separator": ",", "has_header": True},
     },
-    "genomad": {
-        "relative_path": Path("profiles")
-        / "genomad_rna_viral_markers_with_annotation.csv.gz",
-        "fallback_relative_paths": [
-            Path("profiles") / "genomad_rna_viral_markers_with_annotation.csv"
-        ],
-        "join_column": "MARKER",
-        "prefix": "genomad_meta",
-        "columns": [
-            "MARKER",
-            "ANNOTATION_ACCESSIONS",
-            "ANNOTATION_DESCRIPTION",
-            "TAXONOMY",
-        ],
-        "read_csv_kwargs": {"separator": ",", "has_header": True},
+    **{
+        key: {
+            "relative_path": Path("profiles") / f"{stem}_with_annotation.csv.gz",
+            "fallback_relative_paths": [
+                Path("profiles") / f"{stem}_with_annotation.csv"
+            ],
+            "join_column": "MARKER",
+            "prefix": "genomad_meta",
+            "columns": [
+                "MARKER",
+                "ANNOTATION_ACCESSIONS",
+                "ANNOTATION_DESCRIPTION",
+                "TAXONOMY",
+            ],
+            "read_csv_kwargs": {"separator": ",", "has_header": True},
+        }
+        for key, stem in GENOMAD_MARKER_SETS.items()
     },
     "vfam": {
         "relative_path": Path("profiles") / "vfam.annotations.tsv.gz",
@@ -281,7 +291,7 @@ def stage_protein_input_as_orfs(config) -> bool:
     * Pfam: Pfam-A (only hmmsearch) \n
     * RVMT: RVMT RdRp profiles \n
     * NVPC: RVMT's New Viral Profile Clusters, filtered to remove "hypothetical" proteins \n
-    * genomad: genomad virus-specific markers - note these can be good for identification but not ideal for annotation. \n
+    * genomad: geNomad RNA virus, DNA virus, plasmid and mixed (virus+plasmid) markers - note these can be good for identification but not ideal for annotation. \n
     * vfam: VFam profiles from VOGDB release 236, filtered to remove low-information profiles \n
     * uniref50: UniRef50 viral subset (for diamond only) \n
     * custom: custom (path to a custom database in HMM format or a directory of MSA/hmms files) \n
@@ -603,7 +613,7 @@ def get_database_paths(config, tool_name):
             "NVPC".lower(): hmmdbdir / "nvpc.hmm",
             "RVMT".lower(): hmmdbdir / "rvmt.hmm",
             "Pfam".lower(): hmmdbdir / "Pfam-A.hmm",
-            "genomad".lower(): hmmdbdir / "genomad_rna_viral_markers.hmm",
+            **{key: hmmdbdir / f"{stem}.hmm" for key, stem in GENOMAD_MARKER_SETS.items()},
             "vfam".lower(): hmmdbdir / "vfam.hmm",
         },
         "mmseqs2": {
@@ -611,7 +621,10 @@ def get_database_paths(config, tool_name):
             "RVMT".lower(): mmseqs2_dbdir / "RVMT/RVMT",
             "vfam".lower(): mmseqs2_dbdir / "vfam/vfam",
             "Pfam".lower(): mmseqs2_dbdir / "pfam_a/pfam_a_38_seed",
-            "genomad".lower(): mmseqs2_dbdir / "genomad/rna_viral_markers",
+            **{
+                key: mmseqs2_dbdir / "genomad" / stem.removeprefix("genomad_")
+                for key, stem in GENOMAD_MARKER_SETS.items()
+            },
         },
         "diamond": {
             "uniref50".lower(): reference_seqs_dir
@@ -758,6 +771,9 @@ def get_database_paths(config, tool_name):
                         database_paths[key] = str(mm_out)
     else:
         requested_dbs = config.domain_db.split(",")
+        # Annotation uses every non-chromosomal geNomad set, not only the RNA virus markers.
+        if "genomad" in [db.lower() for db in requested_dbs]:
+            requested_dbs += [db for db in GENOMAD_MARKER_SETS if db != "genomad"]
         database_paths = {}
         for db in requested_dbs:
             db_key = db.lower()  # remember to lower case for matching!!!
