@@ -340,6 +340,6 @@ def test_split_fastx_is_lossless_and_skips_empty_parts(tmp_path):
     source.write_text("".join(f">s{i} d\nACGT{'A' * i}\n" for i in range(5)))
     parts = split_fastx(source, tmp_path / "parts", parts=8)
 
-    assert len(parts) == 5
+    assert len(parts) == 5 and sum(parts.values()) == 5
     seen = sorted(r.id for part in parts for r in parse_fastx_file(str(part)))
     assert seen == [f"s{i} d" for i in range(5)]
