@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- `nucleic-search`, `roll`: `--db all_virus` adds the non-Riboviria RefSeq set (DNA viruses) to the RNA-virus databases; `roll` uses it for the `DNA_virus` and `all_virus_metat` presets. The default `all` is unchanged.
 - `marker-search`, `annotate-prot`: geNomad marker sets are split by specificity into RNA virus (default `genomad`), `genomad_dna`, `genomad_plasmid` and `genomad_mixed_mge`; `marker-search -db genomad_mge` searches the three non-RNA sets, and `annotate-prot` searches all four. Requires a data bundle built with the split sets.
 
 ### Fixed

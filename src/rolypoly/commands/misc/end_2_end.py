@@ -76,6 +76,11 @@ ROLL_PRESET_MAP: dict[str, tuple[str, str, str]] = {
 }
 
 
+# Presets that also search the non-Riboviria RefSeq set (DNA viruses) with nucleic-search; the default
+# 'all' covers only the RNA-virus databases.
+ALL_VIRUS_NUCLEIC_PRESETS = {"DNA_virus", "all_virus_metat"}
+
+
 def finish_roll(
     output_dir: Path, temp_base_dir: Path, keep_tmp: bool,
     logger: logging.Logger, log_file: str | Path,
@@ -340,7 +345,7 @@ def finish_roll(
     "--dbn",
     "--db-nucleic",
     default="all",
-    help="Database(s) to use for nucleic acid search",
+    help="Database(s) to use for nucleic acid search. The DNA_virus and all_virus_metat presets expand the default 'all' to 'all_virus' (adds the non-Riboviria RefSeq set).",
 )
 @click.option(
     "--dba",
@@ -585,6 +590,8 @@ def roll(
 
     # Resolve filter/assembly presets: explicit --filter-preset / --assembly-preset always win.
     mapped_f, mapped_a, _ = ROLL_PRESET_MAP[preset]
+    if dbn == "all" and preset in ALL_VIRUS_NUCLEIC_PRESETS:
+        dbn = "all_virus"
     filter_preset = filter_preset or mapped_f
     assembly_preset = assembly_preset or mapped_a
     # 'fast' roll preset is an alias for mini mode (subsamples reads + narrows databases).

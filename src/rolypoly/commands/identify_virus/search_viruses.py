@@ -13,6 +13,8 @@ BUILT_IN_DB_PATHS = {
     "ncbi_ribovirus": (
         "reference_seqs/ncbi_virus/mmseqs/refseq_ribovirus_genomes_cleaned"
     ),
+    # Only blacklist-screened when built: unlike the Riboviria set and RVMT, it was not run through
+    # the cmscan/blastn rRNA screens (see rolypoly-db README), so it is left out of the default search.
     "ncbi_non_riboviria": (
         "reference_seqs/ncbi_virus/mmseqs/refseq_non_riboviria_genomes"
     ),
@@ -37,12 +39,13 @@ def get_builtin_virus_db_paths(datadir):
     "--db",
     "--database",
     type=click.Choice(
-        ["RVMT", "NCBI_Ribovirus", "NCBI_Non_Riboviria", "all", "other"]
+        ["RVMT", "NCBI_Ribovirus", "NCBI_Non_Riboviria", "all", "all_virus", "other"]
     ),
     default="all",
     help=(
         "Select the database to search against. 'all' retains its historical "
-        "meaning: the two RNA-virus databases (RVMT and NCBI_Ribovirus)."
+        "meaning: the two RNA-virus databases (RVMT and NCBI_Ribovirus). 'all_virus' adds "
+        "NCBI_Non_Riboviria (DNA viruses; used by the metagenome / DNA-virus presets of roll)."
     ),
 )
 @click.option(
@@ -237,6 +240,11 @@ def nucleic_search(
         db_paths = {
             name: db_paths_available[name]
             for name in ("ncbi_ribovirus", "rvmt")
+        }
+    elif db == "all_virus":
+        db_paths = {
+            name: db_paths_available[name]
+            for name in ("ncbi_ribovirus", "rvmt", "ncbi_non_riboviria")
         }
     elif db == "other":
         if not db_path:
