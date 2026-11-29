@@ -964,9 +964,9 @@ def hmmdb_from_directory(
                         msa.description = str(info_row.get(desc_col)).encode(
                             "utf-8"
                         )
-                    else:
-                        msa.description = default_description.encode("utf-8")
-                        
+                    elif default_description is not None:
+                        msa.description = default_description
+
                     if gath_col in info.columns:
                         this_gath = (
                             str(info_row.get(gath_col)).encode("utf-8")

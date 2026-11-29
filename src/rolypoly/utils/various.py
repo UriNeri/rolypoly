@@ -1453,6 +1453,94 @@ def read_cmscan_tblout(filename, **kwargs):
     return read_fwf(filename, columns=columns, dtypes=dtypes, **kwargs)
 
 
+def run_cmscan_chunked(
+    cm_db,
+    fasta,
+    tblout,
+    threads,
+    logger=None,
+    params=None,
+    min_sequences=2000,
+    max_chunks=16,
+):
+    """Run ``cmscan`` over a FASTA split into per-process chunks and merge the ``--tblout`` tables.
+
+    ``cmscan --cpu N`` parallelizes over the models for one query sequence at a time, so it keeps
+    most workers idle on large inputs (hours for ~380k contigs against 14 rRNA models).
+    Sequences are independent, so chunks run as separate single-CPU processes instead.
+    Statistics are unchanged: cmscan computes E-values per query sequence (do not pass ``-Z``
+    unless it is the same for every chunk). Each process loads the model index first
+    (~30 s, ~0.4 GB for Rfam), so small inputs, below ``min_sequences``, run as one process.
+
+    Args:
+        cm_db: pressed CM database (e.g. Rfam.cm; the ``.i1*`` files must exist).
+        fasta: nucleotide FASTA (plain or gzip).
+        tblout: output ``--tblout`` path; ends with a ``# [ok]`` footer once complete.
+        threads: CPUs to use (also the number of chunks, up to ``max_chunks``).
+        params: extra cmscan options, e.g. ``{"cut_ga": True}``.
+
+    Returns:
+        bool: True if all cmscan runs succeeded.
+    """
+    import gzip
+    import shutil
+    from concurrent.futures import ThreadPoolExecutor
+    from pathlib import Path
+
+    params = {"noali": True, **(params or {})}
+    tblout = Path(tblout)
+    fasta = Path(fasta)
+    opener = gzip.open if fasta.suffix == ".gz" else open
+    with opener(fasta, "rt") as handle:
+        n_sequences = sum(1 for line in handle if line.startswith(">"))
+    chunks_n = min(threads, max_chunks)
+    if chunks_n < 2 or n_sequences < min_sequences:
+        return run_command_comp(
+            base_cmd="cmscan",
+            positional_args=[str(cm_db), str(fasta)],
+            params={"cpu": threads, "tblout": str(tblout), "o": os.devnull, **params},
+            check_output=False,
+            logger=logger,
+        )
+
+    chunk_dir = tblout.with_suffix(".chunks")
+    shutil.rmtree(chunk_dir, ignore_errors=True)
+    if not run_command_comp(
+        base_cmd="seqkit split2",
+        positional_args=[str(fasta)],
+        params={"p": chunks_n, "O": str(chunk_dir), "j": chunks_n},
+        check_output=False,
+        logger=logger,
+    ):
+        return False
+    chunks = sorted(chunk_dir.glob("*.part_*"))
+
+    def scan(chunk):
+        return run_command_comp(
+            base_cmd="cmscan",
+            positional_args=[str(cm_db), str(chunk)],
+            params={"cpu": 1, "tblout": f"{chunk}.tab", "o": os.devnull, **params},
+            check_output=False,
+            logger=logger,
+        )
+
+    with ThreadPoolExecutor(max_workers=chunks_n) as pool:
+        if not all(pool.map(scan, chunks)):
+            return False
+    partial = tblout.with_name(f"{tblout.name}.part")
+    with partial.open("w", encoding="utf-8") as merged:
+        for index, chunk in enumerate(chunks):
+            with open(f"{chunk}.tab", encoding="utf-8") as table:
+                for line_number, line in enumerate(table):
+                    # Keep the column header once; per-chunk comment footers are dropped.
+                    if (index == 0 and line_number < 2) or not line.startswith("#"):
+                        merged.write(line)
+        merged.write("# [ok]\n")
+    partial.replace(tblout)
+    shutil.rmtree(chunk_dir)
+    return True
+
+
 def get_file_type(filename: str) -> str:
     """Determine the type of a file based on its extension."""
     ext = os.path.splitext(filename)[1].lower()

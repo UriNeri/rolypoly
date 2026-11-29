@@ -515,8 +515,6 @@ def search_ribozymes(config):
     import os
     from pathlib import Path
 
-    from rolypoly.utils.various import run_command_comp
-
     config.logger.info(f"Searching for RNA families using {config.cm_db}")
     input_fasta = config.input
     output_file = config.output_dir / "ribozymes.out"
@@ -551,14 +549,24 @@ def search_ribozymes(config):
         {"cpu": config.threads, "tblout": str(output_file), "o": "/dev/null"}
     )
 
-    success = run_command_comp(
-        base_cmd="cmscan",
-        positional_args=positional_args,
-        params=filtered_params,
-        logger=config.logger,
-        output_file=output_file,
-        skip_existing=True,
-    )
+    if Path(output_file).exists() and Path(output_file).stat().st_size > 28:
+        config.logger.info(f"{output_file} exists and isn't empty, skipping")
+        success = True
+    else:
+        from rolypoly.utils.various import run_cmscan_chunked
+
+        success = run_cmscan_chunked(
+            cm_db_path,
+            input_fasta,
+            output_file,
+            config.threads,
+            logger=config.logger,
+            params={
+                k: v
+                for k, v in filtered_params.items()
+                if k not in ("cpu", "tblout", "o")
+            },
+        )
     if success:
         tools.append("cmsearch")
     return success
