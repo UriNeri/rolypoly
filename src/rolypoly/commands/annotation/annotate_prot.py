@@ -1471,6 +1471,8 @@ def enrich_with_info_tables(dataframe: pl.DataFrame, logger: logging.Logger):
         return dataframe
 
     enriched = dataframe
+    # Databases sharing a prefix (the geNomad marker sets) are stacked and joined once.
+    info_frames = {}
     for db_key in matched_specs:
         spec = INFO_TABLE_SPECS[db_key]
         candidate_paths = [
@@ -1537,7 +1539,14 @@ def enrich_with_info_tables(dataframe: pl.DataFrame, logger: logging.Logger):
         selected_cols = ["profile_accession"] + list(rename_targets.values())
         info_df = info_df.select(selected_cols)
 
-        enriched = enriched.join(info_df, on="profile_accession", how="left")
+        info_frames.setdefault(prefix, []).append(info_df)
+
+    for frames in info_frames.values():
+        enriched = enriched.join(
+            pl.concat(frames, how="diagonal").unique("profile_accession"),
+            on="profile_accession",
+            how="left",
+        )
 
     return enriched
 
