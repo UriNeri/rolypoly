@@ -56,6 +56,8 @@ INFO_TABLE_SPECS = {
                 Path("profiles") / f"{stem}_with_annotation.csv"
             ],
             "join_column": "MARKER",
+            # profile_accession holds the Pfam/COG accession when a marker has one, so match on the name first.
+            "key_columns": ["target_name", "sseqid", "profile_accession"],
             "prefix": "genomad_meta",
             "columns": [
                 "MARKER",
@@ -1539,13 +1541,20 @@ def enrich_with_info_tables(dataframe: pl.DataFrame, logger: logging.Logger):
         selected_cols = ["profile_accession"] + list(rename_targets.values())
         info_df = info_df.select(selected_cols)
 
-        info_frames.setdefault(prefix, []).append(info_df)
+        info_frames.setdefault(prefix, ([], spec.get("key_columns")))[0].append(info_df)
 
-    for frames in info_frames.values():
-        enriched = enriched.join(
-            pl.concat(frames, how="diagonal").unique("profile_accession"),
-            on="profile_accession",
-            how="left",
+    for frames, key_columns in info_frames.values():
+        key = [c for c in key_columns or [] if c in enriched.columns] or ["profile_accession"]
+        enriched = (
+            enriched.with_columns(pl.coalesce([pl.col(c) for c in key]).alias("_join_key"))
+            .join(
+                pl.concat(frames, how="diagonal")
+                .unique("profile_accession")
+                .rename({"profile_accession": "_join_key"}),
+                on="_join_key",
+                how="left",
+            )
+            .drop("_join_key")
         )
 
     return enriched
