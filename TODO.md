@@ -8,12 +8,12 @@ Unchecked items remain open. **Partial** means a useful implementation exists bu
 
 - [x] Finish reviewing and committing the ORFfinder, installation-badge and
   BBTools-comment follow-ups before pushing.
-- [ ] Publish the intended GitHub/PyPI release; keep the standalone environment's
+- [x] Publish the intended GitHub/PyPI release; keep the standalone environment's
   exact RolyPoly version pin aligned with that release.
-- [ ] Submit the Bioconda dependency update as a new PR, with the released source
+- [x] Submit the Bioconda dependency update as a new PR, with the released source
   version/checksum and appropriate build number. Keep its existing upstream
   import/CLI smoke tests; additional review tests stay outside the recipe.
-- [ ] Build the actual proposed conda package and validate its installation.
+- [x] Build the actual proposed conda package and validate its installation.
   Dependency solving, wheel installation, 41 focused tests and recipe CLI smoke
   checks passed; an actual recipe build and full suite in that environment have
   not yet been completed.
@@ -65,6 +65,7 @@ Unchecked items remain open. **Partial** means a useful implementation exists bu
   Where rescue is unsupported, retain the uncertainty and warn users through
   GFF/sequence features and/or a report table, including affected genes.
   Consider a dedicated red-ribbon track for poly(N) stretches in genome maps.
+- [ ] Swap bwa-mem2 with minibwa.
 
 ## Protein and RNA annotation
 

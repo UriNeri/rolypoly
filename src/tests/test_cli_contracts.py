@@ -755,7 +755,7 @@ def test_annotate_rna_family_types(
 
     def infernal(**kwargs):
         assert kwargs["base_cmd"] == "cmscan"
-        Path(kwargs["output_file"]).write_text(fixture.read_text())
+        Path(kwargs["params"]["tblout"]).write_text(fixture.read_text())
         return True
 
     monkeypatch.setattr(various, "run_command_comp", infernal)
