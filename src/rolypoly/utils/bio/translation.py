@@ -17,6 +17,17 @@ from needletail import parse_fastx_file
 from rolypoly.utils.various import run_command_comp
 
 
+def link_or_copy(source, destination):
+    """Avoid duplicate translation artifacts when both paths share a filesystem."""
+    import os
+    import shutil
+
+    try:
+        os.link(source, destination)
+    except OSError:
+        shutil.copyfile(source, destination)
+
+
 def translate_6frx_seqkit(
     input_file: str, output_file: str, threads: int, min_orf_length: int = 0
 ) -> None:
@@ -1226,7 +1237,6 @@ def normalize_six_frame_output_streaming(
     bounded batches. The returned lazy frame reads the completed metadata TSV.
     """
     import re
-    import shutil
     from urllib.parse import quote, unquote
 
     output_dir = Path(output_dir)
@@ -1235,10 +1245,10 @@ def normalize_six_frame_output_streaming(
     raw_dir.mkdir(exist_ok=True)
     raw_fasta = raw_dir / "predicted_orfs.faa"
     if Path(protein_fasta).resolve() != raw_fasta.resolve():
-        shutil.copyfile(protein_fasta, raw_fasta)
+        link_or_copy(protein_fasta, raw_fasta)
     canonical_fasta = output_dir / "predicted_orfs.faa"
     if Path(protein_fasta).resolve() != canonical_fasta.resolve():
-        shutil.copyfile(raw_fasta, canonical_fasta)
+        link_or_copy(raw_fasta, canonical_fasta)
     (raw_dir / "predicted_orfs.gff").unlink(missing_ok=True)
 
     source_headers = {
@@ -1388,7 +1398,6 @@ def normalize_translation_output(input_fasta, protein_fasta, output_dir, method,
     Large six-frame inputs use bounded metadata/GFF writes and return a lazy
     metadata frame; other methods retain the eager DataFrame API.
     """
-    import shutil
     from collections import defaultdict
     from urllib.parse import quote
 
@@ -1420,10 +1429,10 @@ def normalize_translation_output(input_fasta, protein_fasta, output_dir, method,
     raw_dir.mkdir(exist_ok=True)
     raw_fasta = raw_dir / "predicted_orfs.faa"
     if Path(protein_fasta).resolve() != raw_fasta.resolve():
-        shutil.copyfile(protein_fasta, raw_fasta)
+        link_or_copy(protein_fasta, raw_fasta)
     raw_gff = Path(protein_fasta).with_suffix(".gff")
     if method in ("pyrodigal", "bbmap") and raw_gff.exists() and raw_gff.resolve() != (raw_dir / "predicted_orfs.gff").resolve():
-        shutil.copyfile(raw_gff, raw_dir / "predicted_orfs.gff")
+        link_or_copy(raw_gff, raw_dir / "predicted_orfs.gff")
     elif method not in ("pyrodigal", "bbmap"):
         (raw_dir / "predicted_orfs.gff").unlink(missing_ok=True)
     counters = defaultdict(int)
@@ -1455,7 +1464,7 @@ def normalize_translation_output(input_fasta, protein_fasta, output_dir, method,
         # Native translation can emit final IDs, avoiding another FASTA parse and
         # rewrite. A temporary source still needs copying into the bundle.
         if Path(protein_fasta).resolve() != canonical_fasta.resolve():
-            shutil.copyfile(raw_fasta, canonical_fasta)
+            link_or_copy(raw_fasta, canonical_fasta)
     else:
         with canonical_fasta.open("w") as handle:
             for header, sequence in translation_records(raw_fasta):
