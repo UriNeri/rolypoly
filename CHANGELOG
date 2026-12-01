@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.8.5
 
 ### Added
 - `nucleic-search`, `roll`: `--db all_virus` adds the non-Riboviria RefSeq set (DNA viruses) to the RNA-virus databases; `roll` uses it for the `DNA_virus` and `all_virus_metat` presets. The default `all` is unchanged.
@@ -9,8 +9,12 @@
 ### Fixed
 - `annotate-rna`: run `cmscan` over large inputs (>= 2000 sequences) as parallel per-chunk processes and merge the tables; a single `cmscan --cpu N` kept most workers idle. E-values are unchanged (cmscan computes them per query).
 - `marker-search`, `annotate-prot`: stream large six-frame translation metadata/GFF bundles and join marker-hit coordinates lazily, avoiding multi-gigabyte Python row and alias allocations after translation.
+- `search_hmmdb`: stream target sequences and result tables instead of prefetching the complete FASTA; retrieve full query sequences only for matched entries when requested, avoiding OOM on multi-gigabyte translated inputs.
 - `cluster`, `roll`: honor `--temp-dir` for the MMseqs2 `linclust` working directory instead of always using the system temporary directory.
 - `read_cmscan_tblout`: return an empty frame, rather than raising, for a `--tblout` without hits.
+
+### Changed
+- Data bundle 2026-12-01 (Zenodo 10.5281/zenodo.24709156): rebuilt and screened RVMT, RefSeq and ClusteredNR sequence sets, split geNomad marker sets, and corrected MMseqs2/DIAMOND taxonomy backends.
 
 ## v0.8.4
 

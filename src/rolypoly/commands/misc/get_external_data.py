@@ -24,7 +24,7 @@ ZENODO_LATEST_RECORD_API = (
     f"https://zenodo.org/api/records/{ZENODO_CONCEPT_ID}/versions/latest"
 )
 ZENODO_DATA_URL = (
-    "https://zenodo.org/records/24080150/files/data.tar.gz?download=1"
+    "https://zenodo.org/records/24709156/files/data.tar.gz?download=1"
 )
 DATA_ARCHIVE_NAME = "data.tar.gz"
 
