@@ -355,18 +355,9 @@ def search_hmmdb(
         "modomtblout": "modomtblout",
     }
 
-    with pyhmmer.easel.SequenceFile(
-        amino_file, digital=True, format="fasta"
-    ) as seq_file:
-        seqs = seq_file.read_block()
-    seqs_dict = {}
-    for seq in seqs:
-        seqs_dict[f"{seq.name} {seq.description}"] = (
-            seq.textize().sequence
-        )  # type: ignore
-
-    if logger:
-        logger.debug(f"loaded {len(seqs)} sequences from {amino_file}")
+    # TODO: benchmark a large, memory-bounded DigitalSequenceBlock if iterative
+    # SequenceFile loading is too slow; never prefetch an unbounded input on OOM-prone data.
+    seq_file = pyhmmer.easel.SequenceFile(amino_file, digital=True, format="fasta")
     # see https://pyhmmer.readthedocs.io/en/stable/api/plan7/results.html#pyhmmer.plan7.TopHits for format (though I changed it a bit)
     mod_title_domtblout = [
         "query_full_name",
@@ -412,7 +403,10 @@ def search_hmmdb(
         "#------------------- ----------                                     -------------------- ---------- --------- ------ ----- --------- ------ -----   --- --- --- --- --- --- --- --- ---------------------",
     ]
 
-    with open(output, "wb") as outfile:
+    output = Path(output)
+    search_output = output.with_suffix(output.suffix + ".search") if full_qseq else output
+    matched_ids = set()
+    with open(search_output, "wb") as outfile, seq_file:
         if output_format == "modomtblout":
             outfile.write(
                 "\t".join(mod_title_domtblout).encode("utf-8") + b"\n"
@@ -438,7 +432,7 @@ def search_hmmdb(
         with pyhmmer.plan7.HMMFile(db_path) as hmms:
             for hits in pyhmmer.hmmsearch(
                 hmms,
-                seqs,
+                seq_file,
                 cpus=threads,
                 **search_kwargs,
             ):
@@ -456,7 +450,7 @@ def search_hmmdb(
                             # join the prot name and acc into a single string because God knows why there are spaces in fasta headers
                             full_prot_name = f"{hit_name} {hit_desc}"
                             if full_qseq:
-                                protein_seq = seqs_dict[full_prot_name]
+                                matched_ids.add(full_prot_name.rstrip())
                             for domain_index, domain in enumerate(
                                 hit.domains, start=1
                             ):
@@ -501,7 +495,7 @@ def search_hmmdb(
                                         f"{domain.alignment.target_sequence}"
                                     )
                                 if full_qseq:
-                                    outputline.append(f"{protein_seq}")
+                                    outputline.append("")
                                 if ali_str:
                                     outputline.append(
                                         f"{domain.alignment.identity_sequence}"
@@ -517,6 +511,28 @@ def search_hmmdb(
                                 outfile.write(
                                     ("\t".join(outputline) + "\n").encode()
                                 )
+    if full_qseq:
+        from rolypoly.utils.bio.polars_fastx import from_fastx_lazy
+
+        full_sequences = {}
+        if matched_ids:
+            for batch in from_fastx_lazy(amino_file).filter(
+                pl.col("header").is_in(matched_ids)
+            ).collect_batches():
+                full_sequences.update(
+                    dict(zip(batch["header"], batch["sequence"], strict=True))
+                )
+        with search_output.open("rb") as source, output.open("wb") as destination:
+            for line in source:
+                if line.startswith(b"query_full_name\t"):
+                    destination.write(line)
+                    continue
+                fields = line.rstrip(b"\n").split(b"\t")
+                fields[mod_title_domtblout.index("full_qseq")] = full_sequences.get(
+                    fields[0].decode().rstrip(), ""
+                ).encode()
+                destination.write(b"\t".join(fields) + b"\n")
+        search_output.unlink()
     return output
 
 
