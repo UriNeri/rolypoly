@@ -560,6 +560,9 @@
   {
     "id": "assemble_preset_fast_runtime",
     "description": "Runtime smoke test assemble using the fast preset and local single-end fixture",
+    "required_commands": [
+      "megahit"
+    ],
     "args": [
       "assemble",
       "-o",
