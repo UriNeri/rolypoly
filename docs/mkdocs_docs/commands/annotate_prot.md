@@ -114,7 +114,7 @@ identifiers shared across different predictors.
 
 The complete native FASTA and predictor GFF (when present) are retained under
 `tool_outputs/`, including when temporary search files are cleaned. The sidecar
-`translation_metadata.tsv` preserves complete original headers, original IDs,
+`translation_metadata.parquet` (zstd-compressed Parquet; read it with Polars, DuckDB or pandas) preserves complete original headers, original IDs,
 source-contig headers, prediction attributes, and original GFF records. It joins
 into the final hit table after search/overlap resolution. New search results join
 strictly on normalized IDs; matching old tool IDs requires explicit migration

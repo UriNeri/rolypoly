@@ -2043,7 +2043,7 @@ def build_report_file_catalog(
         for path in (motif_tables or [])
     )
     if marker_table is not None:
-        table_specs.append((Path(marker_table).parent / "translation_metadata.tsv", "Translation ID mapping", "protein"))
+        table_specs.append((Path(marker_table).parent / "translation_metadata.parquet", "Translation ID mapping", "protein"))
     seen = set()
     for path, label, kind in table_specs:
         item = entry(path, label, kind)
@@ -2286,12 +2286,22 @@ def write_report_for_dir(output_dir, output=None, *, title="RolyPoly — Genome 
 
     predicted_orf_counts = None
     if marker_table is not None:
-        metadata_path = Path(marker_table).parent / "translation_metadata.tsv"
+        metadata_path = Path(marker_table).parent / "translation_metadata.parquet"
         if metadata_path.exists():
-            metadata = read_hit_table(metadata_path)
-            if {"orf_nt_start", "source_seq_id", "translation_id"}.issubset(metadata.columns):
-                predicted_orf_counts = dict.fromkeys(metadata["source_seq_id"].to_list(), 0)
-                for row in metadata.filter(pl.col("orf_nt_start").is_not_null()).unique("translation_id").group_by("source_seq_id").len().iter_rows(named=True):
+            # Only three columns are needed; the table has one row per translated query.
+            metadata = pl.scan_parquet(metadata_path)
+            if {"orf_nt_start", "source_seq_id", "translation_id"}.issubset(metadata.collect_schema().names()):
+                predicted_orf_counts = dict.fromkeys(
+                    metadata.select("source_seq_id").unique().collect()["source_seq_id"].to_list(), 0
+                )
+                orf_counts = (
+                    metadata.filter(pl.col("orf_nt_start").is_not_null())
+                    .select("source_seq_id", "translation_id")
+                    .unique("translation_id")
+                    .group_by("source_seq_id").len()
+                    .collect()
+                )
+                for row in orf_counts.iter_rows(named=True):
                     predicted_orf_counts[row["source_seq_id"]] = row["len"]
 
     if marker_table is None:

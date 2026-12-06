@@ -58,7 +58,7 @@ def test_frame_ids_preserve_full_tabbed_header_in_report_reader(tmp_path):
     assert row['translation_label'] == 'CID_4_frame_m2'
     assert row['orf_nt_start'] is None and row['orf_ordinal'] is None
     assert row['original_header'] == next(translation.translation_records(native))[0]
-    read = read_hit_table(bundle / 'translation_metadata.tsv')
+    read = read_hit_table(bundle / 'translation_metadata.parquet')
     assert read['original_header'][0] == row['original_header']
     assert '\ttranslated_region\t' in (bundle / 'predicted_orfs.gff').read_text()
 
@@ -71,6 +71,14 @@ def test_reuse_subset_retains_ids_and_native_mapping(tmp_path):
     assert set(reused['translation_id']) == {'CID_4_orf_1', 'CID_4_orf_2'}
     assert set(reused['original_translation_id']) == {'CID_4_33', 'CID_4_97'}
     assert set(h for h, _ in translation.translation_records(tmp_path / 'reused/predicted_orfs.faa')) == set(reused['translation_id'])
+
+
+def test_reuse_links_raw_outputs_instead_of_copying(tmp_path):
+    dna, _, bundle, _ = make_bundle(tmp_path)
+    translation.reuse_translation_bundle(bundle, dna, tmp_path / 'reused', 'pyrodigal', {'minimum_length': 30})
+    source, reused = bundle / 'tool_outputs/predicted_orfs.faa', tmp_path / 'reused/tool_outputs/predicted_orfs.faa'
+    assert reused.samefile(source)
+    assert pl.read_parquet(tmp_path / 'reused/translation_metadata.parquet').height == pl.read_parquet(bundle / 'translation_metadata.parquet').height
 
 
 @pytest.mark.parametrize('change', ['sequence', 'header', 'method', 'parameters', 'version', 'tampered'])

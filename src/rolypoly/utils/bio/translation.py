@@ -1289,7 +1289,7 @@ def write_translation_manifest(input_fasta, output_dir, signature, reused_from=N
 
     output_dir = Path(output_dir)
     write_fingerprint_table(input_fasta, output_dir / "translation_inputs.parquet")
-    files = [output_dir / name for name in ("predicted_orfs.faa", "predicted_orfs.gff", "translation_metadata.tsv", "translation_inputs.parquet")]
+    files = [output_dir / name for name in ("predicted_orfs.faa", "predicted_orfs.gff", "translation_metadata.parquet", "translation_inputs.parquet")]
     files.extend(sorted((output_dir / "tool_outputs").glob("*")))
     manifest = {
         "schema_version": 2, "signature": signature,
@@ -1310,7 +1310,7 @@ def normalize_six_frame_output_streaming(
     The native six-frame defline already contains the canonical translation ID,
     so no global ID-renaming pass is needed. Source headers and lengths are kept
     once per contig, while translated metadata and GFF records are written in
-    bounded batches. The returned lazy frame reads the completed metadata TSV.
+    bounded batches. The returned lazy frame scans the completed metadata Parquet.
     """
     import re
     from urllib.parse import quote, unquote
@@ -1340,9 +1340,13 @@ def normalize_six_frame_output_streaming(
             )
         lengths[key] = len(sequence)
 
-    metadata_path = output_dir / "translation_metadata.tsv"
+    import pyarrow.parquet as pq
+
+    metadata_path = output_dir / "translation_metadata.parquet"
     gff_path = output_dir / "predicted_orfs.gff"
-    first_batch = True
+    metadata_schema = pl.DataFrame(
+        schema={**TRANSLATION_SCHEMA, "translation_label": pl.String, "orf_ordinal": pl.Int64}
+    ).to_arrow().schema
     batch = []
     gff_batch = []
     gff_contig = None
@@ -1388,8 +1392,8 @@ def normalize_six_frame_output_streaming(
             )
         gff_batch = []
 
-    def flush(metadata_handle):
-        nonlocal first_batch, batch
+    def flush(metadata_writer):
+        nonlocal batch
         if not batch:
             return
         frame = pl.DataFrame(batch, schema=TRANSLATION_SCHEMA, orient="row")
@@ -1397,13 +1401,10 @@ def normalize_six_frame_output_streaming(
             pl.col("translation_id").alias("translation_label"),
             pl.lit(None, dtype=pl.Int64).alias("orf_ordinal"),
         )
-        frame.write_csv(
-            metadata_handle, separator="\t", include_header=first_batch
-        )
-        first_batch = False
+        metadata_writer.write_table(frame.to_arrow())
         batch = []
 
-    with metadata_path.open("w") as metadata_handle, gff_path.open("w") as gff_handle:
+    with pq.ParquetWriter(metadata_path, metadata_schema, compression="zstd") as metadata_writer, gff_path.open("w") as gff_handle:
         gff_handle.write("##gff-version 3\n")
         for header, sequence in translation_records(protein_fasta):
             key = header.split()[0]
@@ -1451,18 +1452,14 @@ def normalize_six_frame_output_streaming(
             gff_batch.append(row)
             batch.append(row)
             if len(batch) >= batch_size:
-                flush(metadata_handle)
-        flush(metadata_handle)
+                flush(metadata_writer)
+        flush(metadata_writer)
         flush_gff(gff_handle)
 
     write_translation_manifest(
         input_fasta, output_dir, translation_signature("six-frame", parameters)
     )
-    return pl.scan_csv(
-        metadata_path,
-        separator="\t",
-        schema_overrides={**TRANSLATION_SCHEMA, "orf_ordinal": pl.Int64},
-    )
+    return pl.scan_parquet(metadata_path)
 
 
 def normalize_translation_output(input_fasta, protein_fasta, output_dir, method, parameters):
@@ -1492,7 +1489,7 @@ def normalize_translation_output(input_fasta, protein_fasta, output_dir, method,
                 path = (output_dir / name).resolve()
                 if not path.is_relative_to(output_dir.resolve()) or not path.is_file() or translation_file_digest(path) != digest:
                     raise ValueError("Existing translation bundle was modified; regenerate it")
-            return pl.read_csv(output_dir / "translation_metadata.tsv", separator="\t", schema_overrides={**TRANSLATION_SCHEMA, "orf_ordinal": pl.Int64})
+            return pl.read_parquet(output_dir / "translation_metadata.parquet")
     if (
         method == "six-frame"
         and Path(protein_fasta).stat().st_size
@@ -1546,7 +1543,7 @@ def normalize_translation_output(input_fasta, protein_fasta, output_dir, method,
         with canonical_fasta.open("w") as handle:
             for header, sequence in translation_records(raw_fasta):
                 handle.write(f">{ids[header.split()[0]]}\n{sequence}\n")
-    metadata.write_csv(output_dir / "translation_metadata.tsv", separator="\t")
+    metadata.write_parquet(output_dir / "translation_metadata.parquet", compression="zstd")
     write_translation_gff(metadata, output_dir / "predicted_orfs.gff")
     write_translation_manifest(input_fasta, output_dir, translation_signature(method, parameters))
     return metadata
@@ -1556,7 +1553,6 @@ def reuse_translation_bundle(source, input_fasta, output_dir, method, parameters
     """Reuse all translations for an exact input or a verified contig subset."""
     import hashlib
     import json
-    import shutil
 
     source, output_dir = Path(source).resolve(), Path(output_dir).resolve()
     if source == output_dir:
@@ -1580,7 +1576,7 @@ def reuse_translation_bundle(source, input_fasta, output_dir, method, parameters
                 raise ValueError(f"Translation reuse rejected: modified bundle file {name}")
     # Scan lazily so only the rows of the requested contigs are materialised.
     metadata = (
-        pl.scan_csv(source / "translation_metadata.tsv", separator="\t", schema_overrides={**TRANSLATION_SCHEMA, "orf_ordinal": pl.Int64})
+        pl.scan_parquet(source / "translation_metadata.parquet")
         .filter(pl.col("source_seq_id").is_in(list(inputs)))
         .collect()
     )
@@ -1590,9 +1586,13 @@ def reuse_translation_bundle(source, input_fasta, output_dir, method, parameters
         for header, sequence in translation_records(source / "predicted_orfs.faa"):
             if header in selected:
                 handle.write(f">{header}\n{sequence}\n")
-    if (source / "tool_outputs").exists():
-        shutil.copytree(source / "tool_outputs", output_dir / "tool_outputs", dirs_exist_ok=True)
-    metadata.write_csv(output_dir / "translation_metadata.tsv", separator="\t")
+    # Raw tool outputs are shared by hard link (copy across filesystems), not duplicated.
+    (output_dir / "tool_outputs").mkdir(exist_ok=True)
+    for raw in sorted((source / "tool_outputs").glob("*")):
+        destination = output_dir / "tool_outputs" / raw.name
+        destination.unlink(missing_ok=True)
+        link_or_copy(raw, destination)
+    metadata.write_parquet(output_dir / "translation_metadata.parquet", compression="zstd")
     write_translation_gff(metadata, output_dir / "predicted_orfs.gff")
     write_translation_manifest(input_fasta, output_dir, signature, str(source))
     return metadata

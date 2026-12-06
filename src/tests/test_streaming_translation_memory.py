@@ -54,13 +54,21 @@ def test_streaming_six_frame_bundle_matches_eager_outputs(tmp_path):
     for name in (
         "predicted_orfs.faa",
         "predicted_orfs.gff",
-        "translation_metadata.tsv",
-        "translation_manifest.json",
         "tool_outputs/predicted_orfs.faa",
     ):
         assert (streaming_dir / name).read_bytes() == (eager_dir / name).read_bytes()
-    manifest = json.loads((streaming_dir / "translation_manifest.json").read_text())
-    assert manifest["signature"]["method"] == "six-frame"
+    # The eager and streaming writers encode Parquet differently; compare contents.
+    assert pl.read_parquet(streaming_dir / "translation_metadata.parquet").equals(
+        pl.read_parquet(eager_dir / "translation_metadata.parquet")
+    )
+    manifests = [
+        json.loads((directory / "translation_manifest.json").read_text())
+        for directory in (streaming_dir, eager_dir)
+    ]
+    for manifest in manifests:
+        manifest["files"].pop("translation_metadata.parquet")
+    assert manifests[0] == manifests[1]
+    assert manifests[0]["signature"]["method"] == "six-frame"
 
 
 def test_large_six_frame_normalization_selects_streaming_path(tmp_path, monkeypatch):

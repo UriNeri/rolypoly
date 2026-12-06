@@ -15,7 +15,7 @@ def write_bundle(directory, contigs, faa='>CID_frame_p1\nMKK\n>CID_frame_m1\nMLL
     directory.mkdir(exist_ok=True)
     (directory / 'input.fna').write_text(''.join(f'>{name} {description}\n{sequence}\n' for name, description, sequence in contigs))
     (directory / 'predicted_orfs.faa').write_text(faa)
-    for name in ('predicted_orfs.gff', 'translation_metadata.tsv'):
+    for name in ('predicted_orfs.gff', 'translation_metadata.parquet'):
         (directory / name).write_text('x\n')
     translation.write_translation_manifest(directory / 'input.fna', directory, SIGNATURE)
 
