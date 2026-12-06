@@ -73,6 +73,20 @@ def test_reuse_subset_retains_ids_and_native_mapping(tmp_path):
     assert set(h for h, _ in translation.translation_records(tmp_path / 'reused/predicted_orfs.faa')) == set(reused['translation_id'])
 
 
+def test_renaming_in_place_keeps_the_raw_output(tmp_path):
+    """annotate-prot predicts straight into predicted_orfs.faa, which is then renamed."""
+    dna = tmp_path / 'input.fa'
+    dna.write_text('>CID_4 original contig description\n' + 'A' * 80 + '\n')
+    bundle = tmp_path / 'bundle'
+    bundle.mkdir()
+    native = bundle / 'predicted_orfs.faa'
+    native.write_text('>CID_4_97 # 41 # 70 # -1 # ID=1_97;partial=01\nMAKPEPTIDE\n')
+    meta = translation.normalize_translation_output(dna, native, bundle, 'pyrodigal', {'minimum_length': 30})
+    assert meta['translation_id'].to_list() == ['CID_4_orf_1']
+    assert (bundle / 'tool_outputs/predicted_orfs.faa').read_text().startswith('>CID_4_97 ')
+    assert (bundle / 'predicted_orfs.faa').read_text() == '>CID_4_orf_1\nMAKPEPTIDE\n'
+
+
 def test_reuse_links_raw_outputs_instead_of_copying(tmp_path):
     dna, _, bundle, _ = make_bundle(tmp_path)
     translation.reuse_translation_bundle(bundle, dna, tmp_path / 'reused', 'pyrodigal', {'minimum_length': 30})

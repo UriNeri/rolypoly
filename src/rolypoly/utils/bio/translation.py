@@ -1540,6 +1540,9 @@ def normalize_translation_output(input_fasta, protein_fasta, output_dir, method,
         if Path(protein_fasta).resolve() != canonical_fasta.resolve():
             link_or_copy(raw_fasta, canonical_fasta)
     else:
+        # The canonical file may be a hard link to raw_fasta (when the native output is
+        # already predicted_orfs.faa); opening it for writing would truncate the raw copy.
+        canonical_fasta.unlink(missing_ok=True)
         with canonical_fasta.open("w") as handle:
             for header, sequence in translation_records(raw_fasta):
                 handle.write(f">{ids[header.split()[0]]}\n{sequence}\n")
