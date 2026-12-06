@@ -8,6 +8,9 @@
 
 ### Changed
 - `marker-search`: reuse an existing translation bundle and cached raw `hmmsearch` results in the output directory when the input (checked by file size and the first 200 MB), translation settings and database are identical, and skip the per-sequence checks in that case.
+- `marker-search`, `annotate-prot`: `translation_metadata.tsv` is now `translation_metadata.parquet` (zstd). Reuse scans it lazily so a contig subset reads only its own rows, and the `roll` report reads only the columns it needs for per-contig ORF counts. Translation bundles hold the per-contig input fingerprints in `translation_inputs.parquet` (manifest schema 2) and search caches are a small `manifest.json` plus Parquet hits and one shared protein fingerprint table, so reuse no longer parses multi-gigabyte JSON. Bundles and search caches from v0.8.5 and earlier cannot be reused and must be regenerated.
+- `annotate-prot`: reusing a translation bundle for a contig subset hard-links `tool_outputs` (copy across filesystems) instead of duplicating the raw FASTA.
+- `roll`: a completed run removes `<stage>/search_cache` unless `--keep-tmp` is set; a standalone `marker-search` leaves it in place.
 - `get-data`: always resolve the newest Zenodo bundle through the concept record; the pinned Zenodo record URL fallback is removed (the NERSC mirror remains the last resort).
 - Data bundle 2026-12-06 (Zenodo concept 10.5281/zenodo.21639933): restores the narrow RdRp motif profiles and motif-core feature tracks of the 2026-11-09 bundle, which the 2026-12-01 bundle shipped without (`rvmt_motifs` back to 1,510 profiles and 1,214 feature rows). Use it with this release; all other contents are identical to 2026-12-01.
 
