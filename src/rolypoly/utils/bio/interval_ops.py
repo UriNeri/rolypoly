@@ -782,11 +782,17 @@ def drop_all_contained_intervals_pl(input_df: pl.DataFrame) -> pl.DataFrame:
     df = input_df.filter(
         pl.col("start") != pl.col("end")
     )  # points throw errors
+    # Identical intervals count as nested in each other, which would drop an
+    # arbitrary one; keep the first row (the best-ranked) of each instead.
+    duplicate_ids = df.filter(
+        ~pl.struct("start", "end").is_first_distinct()
+    )[id_col].to_list()
+    df = df.filter(~pl.col(id_col).is_in(duplicate_ids))
     tree = interval_tree_from_df(df, data_col=id_col)
     bla = tree.find_nested()
     containedd = [
         interval.data for intervals in bla.values() for interval in intervals
-    ]
+    ] + duplicate_ids
     df = input_df.filter(~pl.col(id_col).is_in(containedd)).drop(id_col)
     return df
 

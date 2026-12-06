@@ -850,6 +850,60 @@ tools = []
 console = Console(width=150)
 
 
+def resolve_database_overlaps(
+    db_df: "pl.DataFrame", config: RVirusSearchConfig
+) -> "pl.DataFrame":
+    """Resolve overlapping hits of one database according to config.resolve_mode."""
+    import polars as pl
+
+    from rolypoly.utils.bio.interval_ops import consolidate_hits
+
+    if config.resolve_mode == "simple":
+        # Two passes because drop_contained returns early and cannot be
+        # combined with one_per_range in a single consolidate_hits call.
+        stage_df = consolidate_hits(
+            input=db_df,
+            one_per_query=False,
+            one_per_range=False,
+            min_overlap_positions=config.min_overlap_positions,  # Will be overridden by adaptive logic
+            merge=False,
+            split=False,
+            column_specs="query_full_name,hmm_full_name",
+            rank_columns="-full_hmm_score,+full_hmm_evalue,-hmm_cov",
+            drop_contained=True,
+            alphabet="aa",
+            adaptive_overlap=True,
+        )
+        return consolidate_hits(
+            input=stage_df,
+            one_per_query=False,
+            one_per_range=True,
+            min_overlap_positions=config.min_overlap_positions,  # Will be overridden by adaptive logic
+            merge=False,
+            split=False,
+            column_specs="query_full_name,hmm_full_name",
+            rank_columns="-full_hmm_score,+full_hmm_evalue,-hmm_cov",
+            drop_contained=False,
+            alphabet="aa",
+            adaptive_overlap=True,
+        )
+    resolve_mode_dict = {
+        "split": False,
+        "one_per_range": False,
+        "one_per_query": False,
+        "merge": False,
+        "drop_contained": False,
+    }
+    resolve_mode_dict[config.resolve_mode] = True
+    return consolidate_hits(
+        input=db_df,
+        min_overlap_positions=config.min_overlap_positions,
+        column_specs="query_full_name,hmm_full_name",
+        rank_columns="-full_hmm_score,+full_hmm_evalue",
+        **resolve_mode_dict,
+    )
+
+
 @command()
 @option(
     "-i",
@@ -1552,56 +1606,19 @@ def marker_search(
 
     results_file = Path(output) / "marker_search_results.tsv"
 
-    if config.resolve_mode == "simple":
-        config.logger.info(
-            "Using adaptive 'simple' mode for overlap resolution with polyprotein detection"
-        )
-
-        # Run in two passes because drop_contained returns early and cannot be
-        # combined with one_per_range in a single consolidate_hits call.
-        stage_df = consolidate_hits(
-            input=stack_df,
-            one_per_query=False,
-            one_per_range=False,
-            min_overlap_positions=config.min_overlap_positions,  # Will be overridden by adaptive logic
-            merge=False,
-            split=False,
-            column_specs="query_full_name,hmm_full_name",
-            rank_columns="-full_hmm_score,+full_hmm_evalue,-hmm_cov",
-            drop_contained=True,
-            alphabet="aa",
-            adaptive_overlap=True,
-        )
-
-        testdf = consolidate_hits(
-            input=stage_df,
-            one_per_query=False,
-            one_per_range=True,
-            min_overlap_positions=config.min_overlap_positions,  # Will be overridden by adaptive logic
-            merge=False,
-            split=False,
-            column_specs="query_full_name,hmm_full_name",
-            rank_columns="-full_hmm_score,+full_hmm_evalue,-hmm_cov",
-            drop_contained=False,
-            alphabet="aa",
-            adaptive_overlap=True,
-        )
-
-    elif config.resolve_mode != "none":
-        resolve_mode_dict = {
-            "split": False,
-            "one_per_range": False,
-            "one_per_query": False,
-            "merge": False,
-            "drop_contained": False,
-        }
-        resolve_mode_dict[config.resolve_mode] = True
-        testdf = consolidate_hits(
-            input=stack_df,
-            min_overlap_positions=config.min_overlap_positions,
-            column_specs="query_full_name,hmm_full_name",
-            rank_columns="-full_hmm_score,+full_hmm_evalue",
-            **resolve_mode_dict,
+    if config.resolve_mode != "none":
+        if config.resolve_mode == "simple":
+            config.logger.info(
+                "Using adaptive 'simple' mode for overlap resolution with polyprotein detection"
+            )
+        # Overlap resolution runs separately per database so that a hit from one
+        # database (e.g. genomad) cannot displace the hits of another (e.g. rvmt).
+        testdf = pl.concat(
+            [
+                resolve_database_overlaps(db_df, config)
+                for db_df in stack_df.partition_by("database_id", maintain_order=True)
+            ],
+            how="diagonal_relaxed",
         )
     else:
         testdf = stack_df

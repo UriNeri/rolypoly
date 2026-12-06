@@ -6,6 +6,7 @@ import pytest
 from rolypoly.utils.bio.interval_ops import (
     consolidate_hits,
     detect_polyprotein_pattern,
+    drop_all_contained_intervals_pl,
 )
 from rolypoly.utils.bio.polars_fastx import dereplicate_fasta, seq_hash_xxh3
 
@@ -178,3 +179,15 @@ def test_split_overlaps_respects_min_overlap_threshold():
         ("small_overlap", 96, 130),
         ("large_overlap", 131, 140),
     ]
+
+
+def test_drop_contained_keeps_first_ranked_of_identical_intervals():
+    df = pl.DataFrame(
+        {
+            "q": ["x"] * 4,
+            "start": [190, 190, 200, 190],
+            "end": [696, 696, 300, 696],
+            "uid": [0, 1, 2, 3],
+        }
+    )
+    assert drop_all_contained_intervals_pl(df)["uid"].to_list() == [0]
