@@ -98,6 +98,13 @@ def finish_roll(
                 logger.debug("Removing leftover temp directory: %s", leftover)
                 shutil.rmtree(leftover, ignore_errors=True)
 
+    if not keep_tmp:
+        # The search cache only serves reuse within and between runs of a command; it
+        # is large and is not a result. --keep-tmp preserves it.
+        for cache in output_dir.glob("*/search_cache"):
+            logger.info("Removing search cache %s", cache)
+            shutil.rmtree(cache, ignore_errors=True)
+
     logger.info("RolyPoly pipeline completed successfully!")
     from rolypoly.utils.logging.citation_reminder import remind_citations
 

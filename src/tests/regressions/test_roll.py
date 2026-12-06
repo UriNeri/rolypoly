@@ -159,3 +159,18 @@ def test_roll_skipping_both_discovery_steps_uses_final_assembly(
     assert ">CID_1" in assembly_text
     assert ">CID_2" in assembly_text
     assert not (output / "all_matched_contigs.fasta").exists()
+
+
+@pytest.mark.parametrize("keep_tmp", [False, True])
+def test_finish_roll_removes_search_cache_unless_keep_tmp(tmp_path: Path, keep_tmp: bool) -> None:
+    import logging
+
+    from rolypoly.commands.misc.end_2_end import finish_roll
+
+    cache = tmp_path / "marker_search_results" / "search_cache"
+    cache.mkdir(parents=True)
+    (cache / "hits.parquet").write_text("x")
+    log = tmp_path / "roll.log"
+    log.write_text("")
+    finish_roll(tmp_path, tmp_path / "rolypoly__tmp", keep_tmp, logging.getLogger("t"), log)
+    assert cache.exists() is keep_tmp
