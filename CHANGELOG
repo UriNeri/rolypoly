@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.8.6
+
+### Fixed
+- `marker-search`: resolve overlapping hits separately for each database, so a hit from one database (e.g. geNomad) no longer displaces an RVMT hit with the same or a containing range; the RVMT motif projections of such hits were previously lost.
+- `drop_all_contained_intervals_pl`: keep the first-ranked interval when several intervals are identical instead of dropping an arbitrary one.
+
+### Changed
+- `marker-search`: reuse an existing translation bundle and cached raw `hmmsearch` results in the output directory when the input (checked by file size and the first 200 MB), translation settings and database are identical, and skip the per-sequence checks in that case.
+- `get-data`: always resolve the newest Zenodo bundle through the concept record; the pinned Zenodo record URL fallback is removed (the NERSC mirror remains the last resort).
+- Data bundle 2026-12-06 (Zenodo concept 10.5281/zenodo.21639933): restores the narrow RdRp motif profiles and motif-core feature tracks of the 2026-11-09 bundle, which the 2026-12-01 bundle shipped without (`rvmt_motifs` back to 1,510 profiles and 1,214 feature rows). Use it with this release; all other contents are identical to 2026-12-01.
+
 ## v0.8.5
 
 ### Added
