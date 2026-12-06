@@ -16,15 +16,14 @@ class FakeResponse:
         return self.payload
 
 
-def test_source_order_pins_zenodo_before_nersc():
-    assert gd.data_source_urls() == (gd.ZENODO_DATA_URL, gd.NERSC_DATA_URL)
-    assert "/records/24709156/files/data.tar.gz" in gd.ZENODO_DATA_URL
+def test_source_order_without_latest_lookup_uses_only_the_mirror():
+    assert gd.data_source_urls() == (gd.NERSC_DATA_URL,)
 
 
 def test_latest_url_goes_first_and_is_not_duplicated():
     latest = "https://zenodo.org/api/records/99/files/data.tar.gz/content"
-    assert gd.data_source_urls(latest) == (latest, gd.ZENODO_DATA_URL, gd.NERSC_DATA_URL)
-    assert gd.data_source_urls(gd.ZENODO_DATA_URL) == (gd.ZENODO_DATA_URL, gd.NERSC_DATA_URL)
+    assert gd.data_source_urls(latest) == (latest, gd.NERSC_DATA_URL)
+    assert gd.data_source_urls(gd.NERSC_DATA_URL) == (gd.NERSC_DATA_URL,)
 
 
 def test_latest_url_resolved_through_concept_record(monkeypatch):

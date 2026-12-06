@@ -13,18 +13,14 @@ tools = []
 # The release date is recorded inside the bundle README. Keep the public
 # archive name stable at all mirrors. Zenodo is authoritative: the concept ID
 # below resolves to the newest published bundle version, so a release does not
-# need to change when a new bundle is published. ZENODO_DATA_URL pins the
-# version that was current at release time and is used if that lookup fails.
-# NERSC is retained as the last-resort mirror.
+# need to change when a new bundle is published. NERSC is retained as the
+# last-resort mirror.
 NERSC_DATA_URL = (
     "https://portal.nersc.gov/dna/microbial/prokpubs/rolypoly/data/data.tar.gz"
 )
 ZENODO_CONCEPT_ID = "21639933"
 ZENODO_LATEST_RECORD_API = (
     f"https://zenodo.org/api/records/{ZENODO_CONCEPT_ID}/versions/latest"
-)
-ZENODO_DATA_URL = (
-    "https://zenodo.org/records/24709156/files/data.tar.gz?download=1"
 )
 DATA_ARCHIVE_NAME = "data.tar.gz"
 
@@ -53,8 +49,8 @@ def latest_zenodo_data_url(logger=None) -> str | None:
 
 
 def data_source_urls(latest_url: str | None = None) -> tuple[str, ...]:
-    """Ordered download sources: latest Zenodo version, pinned Zenodo version, NERSC mirror."""
-    ordered = [latest_url, ZENODO_DATA_URL, NERSC_DATA_URL]
+    """Ordered download sources: latest Zenodo version, then the NERSC mirror."""
+    ordered = [latest_url, NERSC_DATA_URL]
     return tuple(dict.fromkeys(url for url in ordered if url))
 
 
