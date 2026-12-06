@@ -87,6 +87,7 @@ Unchecked items remain open. **Partial** means a useful implementation exists bu
 - [ ] **Partial:** audit remaining hit-consolidation and interval-operation modes
   against examples and tests. Core selection/overlap operations are implemented;
   do not mark every mode validated from the core tests alone.
+- [ ] (should prob be in rolypoly-db not downstream) Curate NVPC (and maybe the other annotation DBs) to disect polyproteins listed as single domain. Example is SJR CP profiles from some +ssRNA that come from structural polyproteins, but the nvpc version spans two of the cp genes internally.
 
 ## Genome interpretation and reporting
 
