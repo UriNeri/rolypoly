@@ -1181,6 +1181,65 @@ def translation_input_fingerprints(input_fasta):
     return result
 
 
+def write_fingerprint_table(fasta, output, batch_size=500_000):
+    """Stream (id, header, sha256) of every record to a zstd Parquet file.
+
+    Unlike ``translation_input_fingerprints`` this never holds all records in
+    memory, so it scales to tens of millions of six-frame proteins.
+    """
+    import hashlib
+
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    output = Path(output)
+    schema = pa.schema([("id", pa.string()), ("header", pa.string()), ("sha256", pa.string())])
+    partial = output.with_name(output.name + ".partial")
+    with pq.ParquetWriter(partial, schema, compression="zstd") as writer:
+        batch = {"id": [], "header": [], "sha256": []}
+        for header, sequence in translation_records(fasta):
+            batch["id"].append(header.split()[0])
+            batch["header"].append(header)
+            batch["sha256"].append(hashlib.sha256(sequence.encode()).hexdigest())
+            if len(batch["id"]) >= batch_size:
+                writer.write_table(pa.table(batch, schema=schema))
+                batch = {"id": [], "header": [], "sha256": []}
+        if batch["id"]:
+            writer.write_table(pa.table(batch, schema=schema))
+    duplicated = pl.scan_parquet(partial).select(pl.col("id").n_unique() != pl.len()).collect().item()
+    if duplicated:
+        partial.unlink()
+        raise ValueError("Duplicate input ID")
+    partial.replace(output)
+
+
+def fingerprint_frame(fasta):
+    """In-memory (id, header, sha256) table; only for inputs known to be small."""
+    ids, headers, digests = [], [], []
+    for key, value in translation_input_fingerprints(fasta).items():
+        ids.append(key)
+        headers.append(value["header"])
+        digests.append(value["sha256"])
+    return pl.DataFrame(
+        {"id": ids, "header": headers, "sha256": digests},
+        schema={"id": pl.String, "header": pl.String, "sha256": pl.String},
+    )
+
+
+def read_translation_inputs(directory, manifest, ids=None):
+    """Per-input fingerprints ``{id: {"header", "sha256"}}`` of a translation bundle.
+
+    ``ids`` restricts the read so the cost scales with the subset.
+    """
+    table = pl.scan_parquet(Path(directory) / manifest["inputs_file"])
+    if ids is not None:
+        table = table.filter(pl.col("id").is_in(list(ids)))
+    return {
+        row["id"]: {"header": row["header"], "sha256": row["sha256"]}
+        for row in table.collect().iter_rows(named=True)
+    }
+
+
 def write_translation_gff(metadata, output):
     """Write normalized parent features, with CDS phase distinct from frame."""
     from urllib.parse import quote
@@ -1210,15 +1269,32 @@ def translation_file_digest(path):
         return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
+def quick_input_digest(path, nbytes=200 * 1024 * 1024):
+    """Cheap exact-input check: file size plus the first ``nbytes`` bytes.
+
+    Detects the usual changes (different file, truncation, appended or edited
+    early records) but not an edit that keeps the size and lies past ``nbytes``.
+    """
+    import hashlib
+
+    path = Path(path)
+    digest = hashlib.sha256(str(path.stat().st_size).encode())
+    with path.open("rb") as handle:
+        digest.update(handle.read(nbytes))
+    return digest.hexdigest()
+
+
 def write_translation_manifest(input_fasta, output_dir, signature, reused_from=None):
     import json
 
     output_dir = Path(output_dir)
-    files = [output_dir / name for name in ("predicted_orfs.faa", "predicted_orfs.gff", "translation_metadata.tsv")]
+    write_fingerprint_table(input_fasta, output_dir / "translation_inputs.parquet")
+    files = [output_dir / name for name in ("predicted_orfs.faa", "predicted_orfs.gff", "translation_metadata.tsv", "translation_inputs.parquet")]
     files.extend(sorted((output_dir / "tool_outputs").glob("*")))
     manifest = {
-        "schema_version": 1, "signature": signature,
-        "inputs": translation_input_fingerprints(input_fasta),
+        "schema_version": 2, "signature": signature,
+        "inputs_file": "translation_inputs.parquet",
+        "input_quick_digest": quick_input_digest(input_fasta),
         "files": {str(path.relative_to(output_dir)): translation_file_digest(path)
                   for path in files if path.is_file()},
         "reused_from": reused_from,
@@ -1409,7 +1485,8 @@ def normalize_translation_output(input_fasta, protein_fasta, output_dir, method,
         import json
         manifest = json.loads(manifest_path.read_text())
         if manifest["files"].get("predicted_orfs.faa") == translation_file_digest(protein_fasta):
-            if manifest["signature"] != translation_signature(method, parameters) or manifest["inputs"] != translation_input_fingerprints(input_fasta):
+            same_input = manifest["input_quick_digest"] == quick_input_digest(input_fasta)
+            if manifest["signature"] != translation_signature(method, parameters) or not same_input:
                 raise ValueError("Existing normalized translations do not match input or prediction settings; regenerate them")
             for name, digest in manifest["files"].items():
                 path = (output_dir / name).resolve()
@@ -1488,10 +1565,11 @@ def reuse_translation_bundle(source, input_fasta, output_dir, method, parameters
         raise ValueError("Translation reuse requires a normalized bundle with translation_manifest.json; rerun the source prediction")
     manifest = json.loads((source / "translation_manifest.json").read_text())
     signature = translation_signature(method, parameters)
-    if manifest.get("schema_version") != 1 or signature["versions"] is None or manifest["signature"] != signature:
+    if manifest.get("schema_version") != 2 or signature["versions"] is None or manifest["signature"] != signature:
         raise ValueError("Translation reuse rejected: method, parameters, version, or schema differ")
     inputs = translation_input_fingerprints(input_fasta)
-    if any(manifest["inputs"].get(key) != value for key, value in inputs.items()):
+    previous_inputs = read_translation_inputs(source, manifest, ids=inputs)
+    if any(previous_inputs.get(key) != value for key, value in inputs.items()):
         raise ValueError("Translation reuse rejected: input IDs, headers, or sequences differ")
     for name, expected in manifest["files"].items():
         path = (source / name).resolve()
@@ -1500,8 +1578,12 @@ def reuse_translation_bundle(source, input_fasta, output_dir, method, parameters
         with path.open("rb") as handle:
             if hashlib.file_digest(handle, "sha256").hexdigest() != expected:
                 raise ValueError(f"Translation reuse rejected: modified bundle file {name}")
-    metadata = pl.read_csv(source / "translation_metadata.tsv", separator="\t", schema_overrides={**TRANSLATION_SCHEMA, "orf_ordinal": pl.Int64})
-    metadata = metadata.filter(pl.col("source_seq_id").is_in(list(inputs)))
+    # Scan lazily so only the rows of the requested contigs are materialised.
+    metadata = (
+        pl.scan_csv(source / "translation_metadata.tsv", separator="\t", schema_overrides={**TRANSLATION_SCHEMA, "orf_ordinal": pl.Int64})
+        .filter(pl.col("source_seq_id").is_in(list(inputs)))
+        .collect()
+    )
     selected = set(metadata["translation_id"])
     output_dir.mkdir(parents=True, exist_ok=True)
     with (output_dir / "predicted_orfs.faa").open("w") as handle:

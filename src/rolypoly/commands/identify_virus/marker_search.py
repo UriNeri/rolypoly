@@ -1310,7 +1310,48 @@ def marker_search(
     if input_alpha == "amino":
         input_alpha = "aa"
 
-    if input_alpha == "nucl":
+    method = config.aa_method if input_alpha == "nucl" else "input_protein"
+    parameters = (
+        {"minimum_length": 30}
+        if method == "pyrodigal"
+        else (
+            {
+                "minimum_length": 0,
+                "stops_as_x": True,
+                "defline_template": CANONICAL_SIX_FRAME_DEFLINE,
+            }
+            if method == "six_frame"
+            else {}
+        )
+    )
+
+    manifest_path = Path(output) / "translation_manifest.json"
+    reuse_translation = False
+    if input_alpha == "nucl" and manifest_path.is_file():
+        import json
+
+        from rolypoly.utils.bio.translation import (
+            quick_input_digest,
+            translation_signature,
+        )
+
+        manifest = json.loads(manifest_path.read_text())
+        reuse_translation = (
+            manifest.get("signature")
+            == translation_signature(method.replace("six_frame", "six-frame"), parameters)
+            and manifest.get("input_quick_digest") == quick_input_digest(input)
+            and (Path(output) / "predicted_orfs.faa").is_file()
+        )
+        config.logger.info(
+            "Existing translation bundle %s",
+            "matches the input and will be reused"
+            if reuse_translation
+            else "does not match the input or settings and will be regenerated",
+        )
+
+    if reuse_translation:
+        amino_file = str(Path(output) / "predicted_orfs.faa")
+    elif input_alpha == "nucl":
         config.logger.info("Input identified as nucl")
         amino_file = str(config.temp_dir / f"{config.name}")
         if config.aa_method == "pyrodigal":
@@ -1344,20 +1385,6 @@ def marker_search(
         return
 
     from rolypoly.utils.bio.translation import normalize_translation_output
-    method = config.aa_method if input_alpha == "nucl" else "input_protein"
-    parameters = (
-        {"minimum_length": 30}
-        if method == "pyrodigal"
-        else (
-            {
-                "minimum_length": 0,
-                "stops_as_x": True,
-                "defline_template": CANONICAL_SIX_FRAME_DEFLINE,
-            }
-            if method == "six_frame"
-            else {}
-        )
-    )
     translation_metadata = normalize_translation_output(input, amino_file, Path(output), method, parameters)
     amino_file = str(Path(output) / "predicted_orfs.faa")
 
@@ -1390,33 +1417,42 @@ def marker_search(
                 include_alignment_path=retain_feature_path,
             )
         else:
-            search_hmmdb(
-                amino_file=amino_file,
-                db_path=db_path,
-                output=tmp_output,
-                threads=threads,
-                logger=config.logger,
-                inc_e=config.inc_evalue,
-                mscore=config.score,
-                min_ali_len=config.min_ali_len,
-                output_format="modomtblout",
-                ali_str=config.include_alignment_string,
-                full_qseq=config.write_matched_regions,
-                match_region=config.include_aligned_region,
-                include_alignment_path=retain_feature_path,
-            )
-        if config.search_tool == "hmmsearch":
-            from rolypoly.utils.bio.search_reuse import save_hmm_search
-            fields = [name for name, enabled in {
+            from rolypoly.utils.bio.search_reuse import reuse_hmm_search
+
+            search_fields = [name for name, enabled in {
                 "alignment_strings": config.include_alignment_string,
                 "aligned_region": config.include_aligned_region,
                 "full_query": config.write_matched_regions,
                 "alignment_path": retain_feature_path,
             }.items() if enabled]
+            search_reused = reuse_hmm_search(
+                Path(output), Path(output), db_path, tmp_output,
+                {"inc_e": config.inc_evalue, "mscore": config.score,
+                 "min_ali_len": config.min_ali_len},
+                search_fields, config.logger,
+            )
+            if not search_reused:
+                search_hmmdb(
+                    amino_file=amino_file,
+                    db_path=db_path,
+                    output=tmp_output,
+                    threads=threads,
+                    logger=config.logger,
+                    inc_e=config.inc_evalue,
+                    mscore=config.score,
+                    min_ali_len=config.min_ali_len,
+                    output_format="modomtblout",
+                    ali_str=config.include_alignment_string,
+                    full_qseq=config.write_matched_regions,
+                    match_region=config.include_aligned_region,
+                    include_alignment_path=retain_feature_path,
+                )
+        if config.search_tool == "hmmsearch" and not search_reused:
+            from rolypoly.utils.bio.search_reuse import save_hmm_search
             save_hmm_search(
                 output, db_path, tmp_output,
                 {"inc_e": config.inc_evalue, "mscore": config.score,
-                 "min_ali_len": config.min_ali_len}, fields,
+                 "min_ali_len": config.min_ali_len}, search_fields,
             )
         config.logger.debug(f"temp output: {tmp_output}")
         all_outputs.append((db_name, tmp_output))

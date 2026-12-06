@@ -27,7 +27,8 @@ def test_marker_empty_database_preserves_numeric_hits(
     dbs = data / "profiles" / "hmmdbs"
     dbs.mkdir(parents=True)
     for name in ("rvmt.hmm", "pfam_rdrps_and_rts.hmm"):
-        (dbs / name).touch()
+        # Distinct contents: identical databases legitimately share one search cache entry.
+        (dbs / name).write_text(name)
     monkeypatch.setenv("ROLYPOLY_DATA", str(data))
     query = tmp_path / "query.faa"
     query.write_text(">query1\n" + "ACDEFGHIKLMNPQRSTVWY" * 15 + "\n")
