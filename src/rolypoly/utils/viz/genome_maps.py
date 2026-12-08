@@ -2440,6 +2440,9 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
  svg{width:100%;display:block}
  .tip{position:fixed;pointer-events:none;z-index:99;background:#111826;color:#eef;font-size:12px;line-height:1.5;padding:9px 11px;border-radius:8px;max-width:400px;box-shadow:0 6px 20px rgba(0,0,0,.3);opacity:0;transition:opacity .08s}
  .tip b{color:#fff}.tip .k{color:#9fb3d1}
+ .mseq{font-family:ui-monospace,Consolas,monospace;font-size:11px;word-break:break-all}
+ .mseq b{background:#4ade80;color:#052e16;font-weight:800;padding:0 1px;border-radius:2px}
+ .tip .mseq{display:block;margin-top:3px;color:#cbd5e1}
  .tip .aln{font-family:ui-monospace,Consolas,monospace;font-size:10.5px;color:#bfe3c0;word-break:break-all;display:block;margin-top:4px}
  .legend-note{font-size:12px;color:var(--mut);margin-top:6px}
  table{width:100%;border-collapse:collapse;font-size:12.5px;margin-top:4px}
@@ -2511,6 +2514,7 @@ summary{cursor:pointer;font-weight:600;margin-bottom:8px}
           <label>min score<input type="number" id="fscore" title="Hide protein hits below this score; 0 disables this filter" value="0" step="1" min="0"></label>
           <label>max E (10^)<input type="number" id="fevalue" title="E-value exponent: -5 means 10^-5; 0 disables this filter" value="0" step="1"></label>
         </div>
+        <label class="chk raw-id-control" style="margin:8px 0 0;display:none"><input type="checkbox" class="raw-id-toggle"> Show original contig IDs</label>
         <button id="exp">⬇ Export current map as SVG</button>
       </div>
       <details class="card"><summary>Sequence files</summary>
@@ -2564,7 +2568,6 @@ summary{cursor:pointer;font-weight:600;margin-bottom:8px}
   <p><a href="https://urineri.github.io/rolypoly/commands/report/#filters-and-supporting-evidence" target="_blank" rel="noopener noreferrer">Filtering and evidence documentation ↗</a></p>
   <h2>Tables, sequences and exports</h2>
   <p><b>Alignment details</b> reveals translation method, coverage, amino-acid span and reference span. A partial reference alignment does not by itself establish an incomplete ORF. Predicted-ORF counts come from prediction metadata; a dash means that count is unavailable.</p>
-  <p><b>Show hit</b> opens the matched amino-acid sequence, with a FASTA export option. Available marker-hit sequences are embedded. Full contig/protein sequences may require loading the referenced FASTA or choosing a local FASTA file if the browser blocks file access.</p>
   <p><b>Export shown hits TSV</b> exports the currently displayed primary hits. Supporting evidence remains available in its expandable section and the original tables. <b>Original files</b> links to pipeline outputs; keep the report with its output directory to preserve those links.</p>
   <p>The Contig Table summarizes contigs and protein hits; Nucleic hits lists nucleotide matches. Run stats, taxonomy and other tabs appear when their data is available.</p>
   <p><a href="https://urineri.github.io/rolypoly/commands/report/#sequences-and-exports" target="_blank" rel="noopener noreferrer">Sequence and export documentation ↗</a> · <a href="https://urineri.github.io/rolypoly/commands/annotate_prot/" target="_blank" rel="noopener noreferrer">Protein annotation documentation ↗</a></p>
@@ -2654,7 +2657,7 @@ const picker=document.getElementById('picker');
 function fillPicker(f=''){picker.innerHTML='';f=f.toLowerCase();
  contigs.forEach((c,i)=>{const hay=(c.short+' '+c.top_profile+' '+c.contig).toLowerCase();
   if(f&&!hay.includes(f))return;const o=document.createElement('option');o.value=i;
-  o.textContent=`${c.short} · ${c.top_profile} · score ${c.best_score}`;picker.appendChild(o);});}
+  o.textContent=`${showRawIds&&c.raw_id?c.raw_id:c.short} · ${c.top_profile} · score ${c.best_score}`;picker.appendChild(o);});}
 if(hasMaps){fillPicker();picker.value=0;}
 picker.onchange=()=>{idx=+picker.value;render();};
 document.getElementById('search').oninput=e=>{fillPicker(e.target.value);if(picker.options.length){idx=+picker.options[0].value;picker.value=idx;render();}};
@@ -2672,6 +2675,7 @@ document.querySelectorAll('.raw-id-toggle').forEach(toggle=>toggle.onchange=e=>{
   showRawIds=e.target.checked;
   document.querySelectorAll('.raw-id-toggle').forEach(other=>other.checked=showRawIds);
   renderTable();renderNucleic();EXTRA.forEach(t=>renderExtra(t.id));
+  if(hasMaps){fillPicker(document.getElementById('search').value);picker.value=idx;render();}
 });
 document.querySelectorAll('#tblSeg button').forEach(b=>{b.onclick=()=>{tblView=b.dataset.view;
   document.querySelectorAll('#tblSeg button').forEach(x=>x.classList.toggle('on',x===b));renderTable();};});
@@ -2734,7 +2738,26 @@ function showMarkerSequence(ci,oi,hi){const c=contigs[ci],o=c.orfs[oi],h=o.hits[
  document.getElementById('seqcard').style.display='block';document.getElementById('seqcard').scrollIntoView({behavior:'smooth',block:'start'});}
 function showOrfHit(orfId,start,end){const c=contigs.find(c=>c.orfs.some(o=>o.orf_id===orfId));if(c)focusSequencePane(c.contig);showSequence([orfId], 'Matched amino-acid region','orfs',[start,end]);}
 document.getElementById('seqexport').onclick=()=>{if(displayedSequence)downloadText(safeName(displayedSequence.id)+'.fasta','>'+displayedSequence.header+'\n'+displayedSequence.seq.match(/.{1,80}/g).join('\n')+'\n','text/x-fasta');};
-function fmtE(e){if(e===null||e===undefined||e==='')return'–';const n=+e;if(!isFinite(n))return e;if(n===0)return'0';const ex=Math.floor(Math.log10(n));return (n/Math.pow(10,ex)).toFixed(1)+'e'+ex;}
+function fmtE(e){if(e===null||e===undefined||e==='')return'–';const n=+e;if(!isFinite(n))return e;if(n===0)return'0';return n.toExponential(1).replace('e+','e');}
+function fmtScore(v){return v==null||v===''||!isFinite(+v)?'–':(+v).toFixed(2);}
+function fmtFrame(f){return f==null?'–':'rf'+(f>0?'+':'')+f;}
+function fmtNt(a,b){return (a||0).toLocaleString()+'–'+(b||0).toLocaleString();}
+function motifSeqHtml(m){const seq=String(m.span_seq||''),core=m.core_idx||[];if(!seq)return'';let out='',i=0;
+  while(i<seq.length){const inCore=core.some(r=>i>=r[0]&&i<r[1]);let k=i;while(k<seq.length&&core.some(r=>k>=r[0]&&k<r[1])===inCore)k++;
+   const part=seq.slice(i,k);out+=inCore?'<b>'+esc(part.toUpperCase())+'</b>':esc(part.toLowerCase());i=k;}
+  return out;}
+function motifCoreText(m){const r=m.core_nt_ranges||[];return r.length?r.map(x=>fmtNt(x[0],x[1])).join(', '):'';}
+function motifSpan(m){return m.span_nt_from!=null?[m.span_nt_from,m.span_nt_to]:[m.nt_from,m.nt_to];}
+function motifPopup(m){const sp=motifSpan(m);
+  let h=`<b>RdRp motif ${esc(m.letter)}</b> <span class="k">${fmtFrame(m.frame)}</span>`+
+   `<br><span class="k">nt</span> ${fmtNt(sp[0],sp[1])}`;
+  const core=motifCoreText(m);if(core)h+=` · <span class="k">core</span> ${core}`;
+  h+=`<br>${esc(m.profile||'')} · <span class="k">score</span> ${fmtScore(m.score)} · <span class="k">E</span> ${fmtE(m.evalue)}`;
+  if(m.narrow_profiles&&m.narrow_profiles.length)h+=`<br><span class="k">core profile</span> ${esc(m.narrow_profiles[0])}${m.narrow_score!=null?' · '+fmtScore(m.narrow_score)+' · '+fmtE(m.narrow_evalue):''}`;
+  const seq=motifSeqHtml(m);if(seq)h+=`<span class="mseq">${seq}</span>`;
+  (m.hidden_conflicts||[]).forEach(x=>{h+=`<br><span class="k">also detected</span> motif ${esc(x.letter)} (${esc(x.profile||'')} · ${fmtScore(x.score)} · ${fmtE(x.evalue)}), weaker, hidden`;});
+  const nProf=(m.support_count||1)+((m.narrow_profiles||[]).length);h+=`<br><span class="k">supported by ${nProf} profile${nProf>1?'s':''}</span>`;
+  return h;}
 function escAttr(s){return esc(s).replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
 function referenceSpan(h){return h.hmm_from!=null&&h.hmm_to!=null&&h.hmm_len!=null?`${h.hmm_from}–${h.hmm_to} / ${h.hmm_len}`:'–';}
 function referenceStatus(h){
@@ -2807,7 +2830,7 @@ function renderTable(){
     currentTableExport={columns,rows:exportRows,name:'contigs_shown.tsv'};
   }else{
     const columns=['contig','raw_contig_id','orf','source','profile','score','evalue','coverage','aa_from','aa_to','best','stage','translation_method'];
-    html=`<table><thead><tr><th>Contig</th><th>ORF</th><th>Stage</th><th>Translation</th><th>Source</th><th>Profile</th><th>Score</th><th>E-value</th><th>Cov</th><th>aa span</th><th>Best</th><th>Sequence</th></tr></thead><tbody>`;
+    html=`<table><thead><tr><th>Contig</th><th>ORF</th><th>Stage</th><th>Translation</th><th>Source</th><th>Profile</th><th>Score</th><th>E-value</th><th>Cov</th><th>aa span</th><th>Best</th></tr></thead><tbody>`;
     contigs.forEach((c)=>c.orfs.forEach(o=>o.hits.forEach(h=>{
       if(h.supporting_annotation)return;
       if(mode==='best'&&!isBest(h))return; if(!active.has(h.source))return;
@@ -2818,8 +2841,7 @@ function renderTable(){
         `<td class="mono" style="font-size:11px">${esc(o.label||o.orf_id)}</td><td>${o.evidence_stage||'annotation'}</td><td>${esc(o.translation_method||'unknown')}</td>`+
         `<td><span class="pill" style="background:${colors[h.source]||'#888'}">${h.source}</span></td>`+
         `<td class="mono">${h.profile}${h.marker_support?.length?' <small title="Also supported by marker-search">+ marker</small>':''}</td><td>${h.score}</td><td class="mono">${fmtE(h.evalue)}</td>`+
-        `<td>${h.cov??'–'}</td><td class="mono">${h.aa_from}–${h.aa_to}</td><td>${isBest(h)?'✓':''}</td>`+
-        (o.evidence_stage?`<td>${markerSequenceButton(c,o,h)}</td></tr>`:`<td><button class="btn" onclick="showOrfHit('${o.orf_id}',${h.aa_from},${h.aa_to})">Show hit</button></td></tr>`);})));
+        `<td>${h.cov??'–'}</td><td class="mono">${h.aa_from}–${h.aa_to}</td><td>${isBest(h)?'✓':''}</td></tr>`;})));
     html+=`</tbody></table>`;
     currentTableExport={columns,rows:exportRows,name:'protein_hits_shown.tsv'};
   }
@@ -2832,7 +2854,7 @@ function render(){
   const hasRNA=!!c.rna, rnaOn=hasRNA&&showRNA;
   const cnuc=c.nucleic||[], nucOn=cnuc.length>0&&showNuc;
   const cmot=(c.motifs&&c.motifs.motifs)||[], motOn=cmot.length>0&&showMotif;
-  document.getElementById('maptitle').textContent=c.contig;
+  document.getElementById('maptitle').textContent=showRawIds&&c.raw_id?c.raw_id:c.contig;
   const nb=(c.n_best&&c.n_best[crit]!=null)?c.n_best[crit]:0;
   let sub=`${c.length.toLocaleString()} bp · ${c.n_orfs} ${c.query_label||'ORFs'} · ${c.n_hits} hits (best ${nb}) · ${c.n_source} source(s)`;
   if(hasRNA)sub+=` · RNA ✓`; if(cnuc.length)sub+=` · ${cnuc.length} nucleic`;
@@ -2939,13 +2961,15 @@ function render(){
    s+=`<text x="${padL}" y="${my+13}" font-size="10.5" fill="#6b7280" font-weight="600">RdRp motifs</text>`;my+=18;
    // Small blocks per catalytic motif (A/B/C/D...), coloured by letter; motifs are
    // short so we widen them a touch to stay clickable/labelled.
-   const {rows}=packLanes(cmot);
-   rows.forEach(({h,lane})=>{const dy=my+lane*15,xf=x(h.nt_from),xt=x(h.nt_to),w=Math.max(6,xt-xf),col=motifColors[h.letter]||motifColors.other||'#7F7F7F';
-     const meta=JSON.stringify(Object.assign({kind:'motif'},h)).replace(/"/g,'&quot;');
-     if(h.context_nt_from!=null&&h.context_nt_to!=null){const cx=x(h.context_nt_from),cw=Math.max(1,x(h.context_nt_to)-cx);
-       s+=`<rect x="${cx}" y="${dy+4}" width="${cw}" height="4" fill="${col}" fill-opacity="0.25" pointer-events="none"/>`;}
-     s+=`<rect class="motif" data-m="${meta}" x="${xf}" y="${dy}" width="${w}" height="12" rx="2" fill="${col}" fill-opacity="0.9" stroke="${col}"/>`;
-     s+=`<text x="${xf+Math.max(2,w/2-3)}" y="${dy+9.5}" font-size="9" fill="#fff" pointer-events="none">${esc(h.letter)}</text>`;});
+   const {rows}=packLanes(cmot.filter(m=>!m.nested).map(m=>Object.assign({},m,{nt_from:motifSpan(m)[0],nt_to:motifSpan(m)[1],_m:m})));
+   rows.forEach(({h,lane})=>{const m=h._m,dy=my+lane*15,xf=x(h.nt_from),xt=x(h.nt_to),w=Math.max(6,xt-xf),col=motifColors[m.letter]||motifColors.other||'#7F7F7F';
+     const meta=JSON.stringify(Object.assign({kind:'motif'},m)).replace(/"/g,'&quot;');
+     const ranges=m.core_nt_ranges||[];
+     // Broad span drawn light; the narrow core range(s) sit inside it, solid.
+     s+=`<rect class="motif" data-m="${meta}" x="${xf}" y="${dy}" width="${w}" height="12" rx="2" fill="${col}" fill-opacity="${ranges.length?0.3:0.9}" stroke="${col}"/>`;
+     ranges.forEach(r=>{const cf=x(r[0]),cw=Math.max(5,x(r[1])-cf);s+=`<rect x="${cf}" y="${dy}" width="${cw}" height="12" rx="2" fill="${col}" fill-opacity="0.95" pointer-events="none"/>`;});
+     const lab=ranges.length?x(ranges[0][0])+Math.max(5,x(ranges[0][1])-x(ranges[0][0]))/2:xf+w/2;
+     s+=`<text x="${lab-3}" y="${dy+9.5}" font-size="9" fill="#fff" pointer-events="none">${esc(m.letter)}</text>`;});
   }
   s+=`</svg>`;
   document.getElementById('mapholder').innerHTML=s;
@@ -2987,15 +3011,7 @@ function render(){
      `<br><span class="k">qcov</span> ${(m.qcov*100).toFixed(0)}% · <span class="k">tcov</span> ${(m.tcov*100).toFixed(0)}%`,ev.clientX,ev.clientY);});
    el.addEventListener('mouseleave',hideTip);});
   document.querySelectorAll('rect.motif').forEach(el=>{el.style.cursor='pointer';
-   el.addEventListener('mousemove',ev=>{const m=JSON.parse(el.getAttribute('data-m').replace(/&quot;/g,'"'));
-    let html=`<b>RdRp motif ${esc(m.letter)}</b>`+(m.profile?` <span class="k">(${esc(m.profile)})</span>`:'')+
-    `<br><span class="k">source</span> ${esc(m.source||'short motif')}`+
-    `<br><span class="k">frame</span> ${m.frame} · <span class="k">score</span> ${m.score} · <span class="k">E</span> ${fmtE(m.evalue)}`+
-    `<br><span class="k">aa</span> ${m.aa_from}–${m.aa_to} · <span class="k">nt</span> ${(m.nt_from||0).toLocaleString()}–${(m.nt_to||0).toLocaleString()}`;
-    if(m.projected_positions)html+=`<br><span class="k">projected states</span> ${esc(m.projected_positions)} · ${esc(m.projected_residues||'')} (${esc(m.projection_status||'')}; approximate span)`;
-    if(m.context_nt_from!=null)html+=`<br><span class="k">detector alignment nt</span> ${m.context_nt_from}–${m.context_nt_to}`;
-    if(m.alignment)html+=`<span class="aln">${esc(m.alignment)}</span>`;
-    showTip(html,ev.clientX,ev.clientY);});
+   el.addEventListener('mousemove',ev=>{const m=JSON.parse(el.getAttribute('data-m').replace(/&quot;/g,'"'));showTip(motifPopup(m),ev.clientX,ev.clientY);});
    el.addEventListener('mouseleave',hideTip);});
 
   const allh=[];c.orfs.forEach(o=>o.hits.forEach(h=>{if(hitVisible(h))allh.push({h,o});}));
@@ -3003,16 +3019,15 @@ function render(){
   const hitColumns=['contig','orf','source','profile','score','evalue','coverage','alignment_length','aa_from','aa_to','best','description','reference_start','reference_end','reference_length','stage','translation_method','nt_start','nt_end','strand','frame'];
   currentMapExport={columns:hitColumns,rows:allh.map(({h,o})=>[c.contig,o.orf_id,h.source,h.profile,h.score,h.evalue,h.cov,h.ali_len,h.aa_from,h.aa_to,isBest(h)?'true':'false',h.desc||'',h.hmm_from,h.hmm_to,h.hmm_len,o.evidence_stage||'annotation',o.translation_method,h.nt_from,h.nt_to,o.strand,o.frame]),name:safeName(c.contig)+'_hits_shown.tsv'};
   let t=`<div class="exportbar"><button onclick="exportMapTable()">Export shown hits TSV</button><details><summary>Original files</summary>${sourceLinks('protein')}${sourceLinks('rna')}${sourceLinks('motif')}</details></div>`+
-    `<table><thead><tr><th>ORF / frame ID</th><th>Stage</th><th>Translation</th><th>Source</th><th>Profile</th><th>Score</th><th>E-value</th><th>Cov</th><th>Len</th><th>aa span</th><th>Reference span</th><th>Best</th><th>Description</th><th>Sequence</th></tr></thead><tbody>`;
+    `<table><thead><tr><th>ORF / frame ID</th><th>Stage</th><th>Translation</th><th>Source</th><th>Profile</th><th>Score</th><th>E-value</th><th>Cov</th><th>Len</th><th>aa span</th><th>Reference span</th><th>Best</th><th>Description</th></tr></thead><tbody>`;
   allh.forEach(({h,o})=>{t+=`<tr><td class="mono" title="${escAttr(o.orf_id)}">${esc(o.label||o.orf_id)}</td><td>${o.evidence_stage||'annotation'}</td><td>${esc(o.translation_method||'unknown')}</td><td><span class="pill" style="background:${colors[h.source]||'#888'}">${h.source}</span></td>`+
    `<td class="mono">${h.profile}${h.marker_support?.length?' <small title="Also supported by marker-search">+ marker</small>':''}</td><td>${h.score}</td><td class="mono">${fmtE(h.evalue)}</td><td>${h.cov??'–'}</td>`+
    `<td>${h.ali_len??'–'}</td><td class="mono">${h.aa_from}–${h.aa_to}</td><td title="${escAttr(referenceStatus(h))}">${referenceSpan(h)}</td><td>${isBest(h)?'✓':''}</td>`+
-   `<td style="max-width:300px">${h.desc?h.desc:'<span style="color:#9aa2b1">—</span>'}</td>`+
-   (o.evidence_stage?`<td>${markerSequenceButton(c,o,h)}</td></tr>`:`<td><button class="btn" onclick="showOrfHit('${o.orf_id}',${h.aa_from},${h.aa_to})">Show hit</button></td></tr>`);});
+   `<td style="max-width:300px">${h.desc?h.desc:'<span style="color:#9aa2b1">—</span>'}</td></tr>`;});
   t+=`</tbody></table>`;
   const supporting=c.orfs.flatMap(o=>o.hits.filter(h=>h.supporting_annotation).map(h=>({o,h})));
-  if(supporting.length){t+=`<details><summary title="Original marker hits covered by an annotation of the same profile and reading phase">Supporting evidence (${supporting.length})</summary><table><thead><tr><th>Query</th><th>Supports</th><th>Source</th><th>Profile</th><th>Score</th><th>E-value</th><th>Sequence</th></tr></thead><tbody>`;
-   supporting.forEach(({o,h})=>{t+=`<tr><td>${esc(o.orf_id)}</td><td>${esc(h.supporting_annotation)}</td><td>${esc(h.source)}</td><td>${esc(h.profile)}</td><td>${h.score}</td><td>${fmtE(h.evalue)}</td><td>${markerSequenceButton(c,o,h)}</td></tr>`;});
+  if(supporting.length){t+=`<details><summary title="Original marker hits covered by an annotation of the same profile and reading phase">Supporting evidence (${supporting.length})</summary><table><thead><tr><th>Query</th><th>Supports</th><th>Source</th><th>Profile</th><th>Score</th><th>E-value</th></tr></thead><tbody>`;
+   supporting.forEach(({o,h})=>{t+=`<tr><td>${esc(o.orf_id)}</td><td>${esc(h.supporting_annotation)}</td><td>${esc(h.source)}</td><td>${esc(h.profile)}</td><td>${h.score}</td><td>${fmtE(h.evalue)}</td></tr>`;});
    t+=`</tbody></table></details>`;}
   if(c.rna&&c.rna.features.length){t+=`<h2 style="margin-top:14px">RNA features</h2><table><thead><tr><th>Class</th><th>Source</th><th>nt span</th><th>Score</th><th>Best</th><th>Profile / note</th></tr></thead><tbody>`;
    c.rna.features.forEach(fe=>{t+=`<tr><td><span class="pill" style="background:${rnaColors[fe.klass]||'#7F7F7F'}">${fe.klass}</span></td>`+
@@ -3025,11 +3040,12 @@ function render(){
      `<td class="mono">${h.qstart.toLocaleString()}–${h.qend.toLocaleString()}</td><td>${h.strand||''}</td></tr>`;});
    t+=`</tbody></table>`;}
   if(cmot.length){t+=`<h2 style="margin-top:14px">RdRp motifs${c.motifs.conformation?' ('+esc(c.motifs.conformation)+')':''}</h2>`+
-     `<table><thead><tr><th>Motif</th><th>Evidence</th><th>Frame</th><th>Score</th><th>E</th><th>Motif / detector nt span</th><th>Profile</th><th>Projected states</th><th>Detector alignment</th></tr></thead><tbody>`;
-   cmot.forEach(m=>{t+=`<tr><td><span class="pill" style="background:${motifColors[m.letter]||'#7F7F7F'}">${esc(m.letter)}</span></td>`+
-     `<td>${esc(m.source||'short motif')}</td><td>${m.frame??'–'}</td><td>${m.score??'–'}</td><td class="mono">${fmtE(m.evalue)}</td>`+
-     `<td class="mono">${(m.nt_from||0).toLocaleString()}–${(m.nt_to||0).toLocaleString()}${m.context_nt_from!=null?'<br>alignment: '+m.context_nt_from+'–'+m.context_nt_to:''}</td>`+
-     `<td class="mono" style="font-size:11px">${esc(m.profile||'')}</td><td class="mono">${m.projected_positions?esc(m.projected_positions)+'<br>'+esc(m.projected_residues||'')+' ('+esc(m.projection_status||'')+'; approximate)':'not available'}</td><td class="mono" style="font-size:11px;word-break:break-all">${esc(m.alignment||'')}</td></tr>`;});
+     `<table><thead><tr><th>Motif</th><th>Frame</th><th>nt span</th><th>Core nt</th><th>Profile</th><th>Score</th><th>E</th><th>Profiles</th><th>Residues (core in green)</th></tr></thead><tbody>`;
+   cmot.forEach(m=>{const sp=motifSpan(m);t+=`<tr><td><span class="pill" style="background:${motifColors[m.letter]||'#7F7F7F'}">${esc(m.letter)}</span></td>`+
+     `<td>${fmtFrame(m.frame)}</td><td class="mono">${fmtNt(sp[0],sp[1])}</td><td class="mono">${motifCoreText(m)||'–'}</td>`+
+     `<td class="mono" style="font-size:11px">${esc(m.profile||'')}${m.narrow_profiles&&m.narrow_profiles.length?'<br>core: '+esc(m.narrow_profiles[0]):''}${m.conflicts_with?'<br>overlaps stronger motif '+esc(m.conflicts_with)+' (hidden on map)':''}${m.nested&&!m.conflicts_with?'<br>drawn as core of the broad motif':''}</td>`+
+     `<td>${fmtScore(m.score)}</td><td class="mono">${fmtE(m.evalue)}</td><td>${(m.support_count||1)+((m.narrow_profiles||[]).length)}</td>`+
+     `<td><span class="mseq">${motifSeqHtml(m)}</span></td></tr>`;});
    t+=`</tbody></table>`;}
   document.getElementById('tablebox').innerHTML=t;
 }
