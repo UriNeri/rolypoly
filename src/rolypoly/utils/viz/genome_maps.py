@@ -2569,6 +2569,7 @@ summary{cursor:pointer;font-weight:600;margin-bottom:8px}
   <h2>Tables, sequences and exports</h2>
   <p><b>Alignment details</b> reveals translation method, coverage, amino-acid span and reference span. A partial reference alignment does not by itself establish an incomplete ORF. Predicted-ORF counts come from prediction metadata; a dash means that count is unavailable.</p>
   <p><b>Export shown hits TSV</b> exports the currently displayed primary hits. Supporting evidence remains available in its expandable section and the original tables. <b>Original files</b> links to pipeline outputs; keep the report with its output directory to preserve those links.</p>
+  <p><b>RdRp motifs:</b> only motifs A, B and C are usually conserved enough for a sequence-only alignment to place them reliably; D to G, and the narrow cores inside A to C, are weaker evidence. <a href="https://urineri.github.io/rolypoly/commands/report/#motif-placement-beyond-a-b-and-c" target="_blank" rel="noopener noreferrer">Caveat ↗</a></p>
   <p>The Contig Table summarizes contigs and protein hits; Nucleic hits lists nucleotide matches. Run stats, taxonomy and other tabs appear when their data is available.</p>
   <p><a href="https://urineri.github.io/rolypoly/commands/report/#sequences-and-exports" target="_blank" rel="noopener noreferrer">Sequence and export documentation ↗</a> · <a href="https://urineri.github.io/rolypoly/commands/annotate_prot/" target="_blank" rel="noopener noreferrer">Protein annotation documentation ↗</a></p>
   <h2>Red RNA/QC warnings</h2>
@@ -3039,7 +3040,7 @@ function render(){
      `<td>${esc(h.target)}</td><td>${h.pident}</td><td>${h.score}</td><td class="mono">${fmtE(h.evalue)}</td>`+
      `<td class="mono">${h.qstart.toLocaleString()}–${h.qend.toLocaleString()}</td><td>${h.strand||''}</td></tr>`;});
    t+=`</tbody></table>`;}
-  if(cmot.length){t+=`<h2 style="margin-top:14px">RdRp motifs${c.motifs.conformation?' ('+esc(c.motifs.conformation)+')':''}</h2>`+
+  if(cmot.length){t+=`<h2 style="margin-top:14px">RdRp motifs${c.motifs.conformation?' ('+esc(c.motifs.conformation)+')':''} <a class="k" style="font-size:11px;font-weight:400" href="https://urineri.github.io/rolypoly/commands/report/#motif-placement-beyond-a-b-and-c" target="_blank" rel="noopener noreferrer" title="Only motifs A, B and C are usually placed reliably from sequence alone">caveat ↗</a></h2>`+
      `<table><thead><tr><th>Motif</th><th>Frame</th><th>nt span</th><th>Core nt</th><th>Profile</th><th>Score</th><th>E</th><th>Profiles</th><th>Residues (core in green)</th></tr></thead><tbody>`;
    cmot.forEach(m=>{const sp=motifSpan(m);t+=`<tr><td><span class="pill" style="background:${motifColors[m.letter]||'#7F7F7F'}">${esc(m.letter)}</span></td>`+
      `<td>${fmtFrame(m.frame)}</td><td class="mono">${fmtNt(sp[0],sp[1])}</td><td class="mono">${motifCoreText(m)||'–'}</td>`+

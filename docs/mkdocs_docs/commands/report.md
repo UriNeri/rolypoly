@@ -142,6 +142,20 @@ hits remain accessible in their expandable section and the original tables.
 
 ## Caveats
 
+### Motif placement beyond A, B and C
+
+Only motifs A, B and C (the palm core) are usually conserved enough at the
+sequence level for their position to be inferred from a good short
+primary-sequence alignment to a profile. Motifs D, E, F and G, and the narrow
+sub-regions inside A to C, are shorter, more variable or family-specific, so a
+sequence-only alignment often places them approximately or not at all; placing
+them with confidence needs structural information (a structure-guided
+alignment) or curated, family-specific labels. Treat projected D to G positions,
+and the absence of one of them from a report, as weaker evidence than A to C.
+Labels are projected from profiles, so boundaries are approximate; check the
+labelled residues against the expected catalytic ones (a D at both ends of A,
+an `[ST]G` in B and the GDD of C, with family-specific variants such as GDN).
+
 ### Nucleic hits end at 10 kbp length
 
 Nucleic-hit tracks can end at approximately 10,000 bases, even on longer

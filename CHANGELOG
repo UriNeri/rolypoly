@@ -1,16 +1,25 @@
 # Changelog
 
+## v0.8.7
+
+### Fixed
+- `marker-search`, `report`, `roll`: the RdRp motif track is built from every projected profile hit, not only the hits kept by overlap resolution, so an unlabelled top profile no longer hides motifs that lower-ranked profiles project. Residues are bounded by the boundaries most overlapping profiles agree on (a profile only votes on boundaries inside its own alignment), and a weak second occurrence of a motif (below 50% of the best score) is dropped; a weaker standalone narrow-profile motif of another letter that overlaps a stronger projected motif is hidden on the map (still in the tables and GFF); `marker_evidence.tsv` now carries genomic coordinates and `consensus_identity`, and motif GFF features list `supporting_profiles`.
+
+### Changed
+- `report`: the motif track draws the narrowed core (the narrow-profile projection when one exists) solid inside the lighter broad motif, and nests narrow-profile motifs inside the broad motif they overlap.
+- Docs and report: a caveat (linked from the report's Help tab and motif table) that only motifs A, B and C are usually conserved enough for a sequence-only alignment to place them reliably; D to G and the narrow cores inside A to C are weaker evidence.
+- `report`: the genome-maps tab has a "Show original contig IDs" toggle, the motif popup lists the nucleotide span and frame, core range, profile, score, E-value, supporting-profile count and the aligned residues with the core highlighted, and the non-working "Show hit" buttons are removed.
+- `motif_gff` and the motif selection code are merged into `utils/bio/motif_features.py`.
+
 ## v0.8.6
 
 ### Fixed
 - `marker-search`: resolve overlapping hits separately for each database, so a hit from one database (e.g. geNomad) no longer displaces an RVMT hit with the same or a containing range; the RVMT motif projections of such hits were previously lost.
-- `marker-search`, `report`, `roll`: the RdRp motif track is built from every projected profile hit, not only the hits kept by overlap resolution, so an unlabelled top profile no longer hides motifs that lower-ranked profiles project. Residues are bounded by the boundaries most overlapping profiles agree on (a profile only votes on boundaries inside its own alignment), and a weak second occurrence of a motif (below 50% of the best score) is dropped; a weaker standalone narrow-profile motif of another letter that overlaps a stronger projected motif is hidden on the map (still in the tables and GFF); `marker_evidence.tsv` now carries genomic coordinates and `consensus_identity`, and motif GFF features list `supporting_profiles`.
 - `drop_all_contained_intervals_pl`: keep the first-ranked interval when several intervals are identical instead of dropping an arbitrary one.
 
 - `annotate`, `annotate-prot`: renaming ORF/protein IDs no longer empties the protein FASTA. The raw copy in `tool_outputs/` is a hard link to `predicted_orfs.faa` (since v0.8.5), and rewriting the canonical file truncated it before it was read, so the search failed with "Sequence file is empty".
 
 ### Changed
-- `report`: the motif track draws the narrowed core (the narrow-profile projection when one exists) solid inside the lighter broad motif, and nests narrow-profile motifs inside the broad motif they overlap.
 - `marker-search`: reuse an existing translation bundle and cached raw `hmmsearch` results in the output directory when the input (checked by file size and the first 200 MB), translation settings and database are identical, and skip the per-sequence checks in that case.
 - `marker-search`, `annotate-prot`: `translation_metadata.tsv` is now `translation_metadata.parquet` (zstd). Reuse scans it lazily so a contig subset reads only its own rows, and the `roll` report reads only the columns it needs for per-contig ORF counts. Translation bundles hold the per-contig input fingerprints in `translation_inputs.parquet` (manifest schema 2) and search caches are a small `manifest.json` plus Parquet hits and one shared protein fingerprint table, so reuse no longer parses multi-gigabyte JSON. Bundles and search caches from v0.8.5 and earlier cannot be reused and must be regenerated.
 - `annotate-prot`: reusing a translation bundle for a contig subset hard-links `tool_outputs` (copy across filesystems) instead of duplicating the raw FASTA.

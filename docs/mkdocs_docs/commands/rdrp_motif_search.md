@@ -49,6 +49,10 @@ rolypoly rdrp-motif-search [OPTIONS]
 
 ## Caveats
 
+### Motif placement beyond A, B and C
+
+Only motifs A, B and C are usually conserved enough for a sequence-only alignment to place them reliably; D to G are weaker evidence. See [Motif placement beyond A, B and C](report.md#motif-placement-beyond-a-b-and-c).
+
 ### Detector spans and projected motif states
 
 The detector alignment is context, not an exact motif boundary. When
