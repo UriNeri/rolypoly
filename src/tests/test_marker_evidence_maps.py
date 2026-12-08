@@ -112,7 +112,7 @@ def test_projected_motifs_use_marker_path_and_reverse_translation(tmp_path):
     assert by_letter["C"]["alignment"] == "ABCDEFGHIJ"
     assert by_letter["A"]["projection_status"] == "partial"
 
-    from rolypoly.utils.bio.motif_gff import write_motif_gff
+    from rolypoly.utils.bio.motif_features import write_motif_gff
     gff = tmp_path / "motifs.gff3"
     write_motif_gff(contigs, gff)
     lines = gff.read_text().splitlines()
@@ -174,3 +174,34 @@ def test_changed_alignment_does_not_inherit_stale_projection(tmp_path, caplog):
     attach_projected_marker_motifs(contigs, [marker])
     assert contigs[0]["motifs"] is None
     assert "coordinates differ" in caplog.text
+
+
+def test_short_motif_is_nested_inside_the_matching_broad_motif():
+    from rolypoly.utils.bio.motif_features import nest_short_motifs
+
+    broad = dict(letter="C", source="marker projection", strand=1, nt_from=100, nt_to=160,
+                 core_nt_from=115, core_nt_to=145)
+    narrow = dict(letter="C", source="short motif", frame=2, nt_from=127, nt_to=135,
+                  score=40.0, profile="motifC_x", projected_positions="1;2;3")
+    other_strand = dict(narrow, frame=-2, profile="motifC_rev")
+    other_letter = dict(narrow, letter="B", profile="motifB_x")
+    contigs = nest_short_motifs([{"contig": "c", "motifs": {"conformation": "C", "motifs": [broad, narrow, other_strand, other_letter]}}])
+    assert (broad["core_nt_from"], broad["core_nt_to"]) == (127, 135)
+    assert broad["narrow_profiles"] == ["motifC_x"]
+    assert narrow["nested"] and "nested" not in other_strand and "nested" not in other_letter
+    assert len(contigs[0]["motifs"]["motifs"]) == 4
+
+
+def test_weaker_standalone_motif_of_another_letter_is_hidden():
+    from rolypoly.utils.bio.motif_features import merge_short_motifs
+
+    broad = dict(letter="E", source="marker projection", strand=-1, nt_from=100, nt_to=132, score=198.0,
+                 core_nt_ranges=[[100, 132]])
+    weak = dict(letter="D", source="short motif", frame=-3, nt_from=90, nt_to=165, score=24.9,
+                evalue=2e-5, profile="motifD_x")
+    strong = dict(weak, letter="D", score=400.0, profile="motifD_y")
+    far = dict(weak, letter="D", nt_from=300, nt_to=330, profile="motifD_far")
+    merge_short_motifs([{"contig": "c", "motifs": {"conformation": "", "motifs": [broad, weak, strong, far]}}])
+    assert weak["nested"] and weak["conflicts_with"] == "E"
+    assert "nested" not in strong and "nested" not in far
+    assert broad["hidden_conflicts"][0]["profile"] == "motifD_x"

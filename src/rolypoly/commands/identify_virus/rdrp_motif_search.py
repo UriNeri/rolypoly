@@ -635,7 +635,7 @@ def project_short_motif_features(
 
 def write_motif_search_gff(config: RdRpMotifSearchConfig, results: pl.DataFrame) -> None:
     """Write nucleotide detector spans and available projected motif features."""
-    from rolypoly.utils.bio.motif_gff import write_motif_gff
+    from rolypoly.utils.bio.motif_features import write_motif_gff
     from rolypoly.utils.bio.translation import translation_records
     from rolypoly.utils.viz.genome_maps import attach_motifs, parse_frame_header
 

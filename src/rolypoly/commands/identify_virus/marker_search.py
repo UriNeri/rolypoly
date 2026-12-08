@@ -221,6 +221,7 @@ FEATURE_PROJECTION_COLUMNS = (
     "unresolved_state_count",
     "deleted_state_count",
     "out_of_span_state_count",
+    "consensus_identity",
     "projection_status",
     "projection_reason",
     "hmm_from",
@@ -427,6 +428,7 @@ def project_marker_features(
                     "mapped",
                     query_position,
                     query_residue.upper(),
+                    profile_residue.upper(),
                 )
             else:
                 state_map[profile_position] = (
@@ -526,6 +528,7 @@ def project_marker_features(
                     "unresolved_state_count": "0",
                     "deleted_state_count": "0",
                     "out_of_span_state_count": "0",
+                    "consensus_identity": "",
                     "projection_status": "unlabelled_profile",
                     "projection_reason": "no_feature_definition_for_profile",
                 }
@@ -583,10 +586,24 @@ def project_marker_features(
                 for state in states
             }
             mapped_values = [
-                state_status[state][1:]
+                state_status[state][1:3]
                 for state in states
                 if state_status[state][0] == "mapped"
             ]
+            mapped_consensus = [
+                state_status[state][3]
+                for state in states
+                if state_status[state][0] == "mapped"
+            ]
+            consensus_identity = (
+                sum(
+                    consensus == value[1]
+                    for consensus, value in zip(mapped_consensus, mapped_values)
+                )
+                / len(mapped_values)
+                if mapped_values
+                else None
+            )
             unresolved_values = [
                 state_status[state][1:]
                 for state in states
@@ -693,6 +710,11 @@ def project_marker_features(
                     "unresolved_state_count": str(len(unresolved_values)),
                     "deleted_state_count": str(deleted_count),
                     "out_of_span_state_count": str(out_of_span_count),
+                    "consensus_identity": (
+                        f"{consensus_identity:.4f}"
+                        if consensus_identity is not None
+                        else ""
+                    ),
                     "projection_status": status,
                     "projection_reason": reason,
                 }
@@ -1667,6 +1689,22 @@ def marker_search(
     from rolypoly.utils.bio.polars_fastx import enrich_protein_coordinates
     testdf = enrich_protein_coordinates(testdf, translation_metadata)
 
+    # Motif placement uses every projected hit, not only the retained ones, so
+    # the evidence table carries the genomic coordinates of its own hits.
+    evidence_path = Path(output) / "marker_evidence.tsv"
+    if feature_projection_enabled and evidence_path.is_file():
+        evidence_df = pl.read_csv(
+            evidence_path, separator="\t", infer_schema_length=0
+        ).with_columns(
+            pl.col("q1").cast(pl.Int64), pl.col("q2").cast(pl.Int64)
+        )
+        if not evidence_df.is_empty():
+            enrich_protein_coordinates(
+                evidence_df, translation_metadata
+            ).drop("aa_start", "aa_end", "coordinate_system").write_csv(
+                evidence_path, separator="\t"
+            )
+
     # Write optional matched regions from the retained marker hits.
     if config.write_matched_regions:
         matched_region_output = (
@@ -1714,7 +1752,7 @@ def marker_search(
     testdf.write_csv(results_file, separator="\t")
 
     if feature_projection_enabled and {"source_seq_id", "contig_length"}.issubset(testdf.columns):
-        from rolypoly.utils.bio.motif_gff import write_motif_gff
+        from rolypoly.utils.bio.motif_features import write_motif_gff
         from rolypoly.utils.viz.genome_maps import attach_projected_marker_motifs
 
         contigs = [

@@ -4,6 +4,7 @@
 
 ### Fixed
 - `marker-search`: resolve overlapping hits separately for each database, so a hit from one database (e.g. geNomad) no longer displaces an RVMT hit with the same or a containing range; the RVMT motif projections of such hits were previously lost.
+- `marker-search`, `report`, `roll`: the RdRp motif track is built from every projected profile hit, not only the hits kept by overlap resolution, so an unlabelled top profile no longer hides motifs that lower-ranked profiles project. Residues are bounded by the boundaries most overlapping profiles agree on (a profile only votes on boundaries inside its own alignment), and a weak second occurrence of a motif (below 50% of the best score) is dropped; a weaker standalone narrow-profile motif of another letter that overlaps a stronger projected motif is hidden on the map (still in the tables and GFF); `marker_evidence.tsv` now carries genomic coordinates and `consensus_identity`, and motif GFF features list `supporting_profiles`.
 - `drop_all_contained_intervals_pl`: keep the first-ranked interval when several intervals are identical instead of dropping an arbitrary one.
 
 - `annotate`, `annotate-prot`: renaming ORF/protein IDs no longer empties the protein FASTA. The raw copy in `tool_outputs/` is a hard link to `predicted_orfs.faa` (since v0.8.5), and rewriting the canonical file truncated it before it was read, so the search failed with "Sequence file is empty".

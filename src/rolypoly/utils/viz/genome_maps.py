@@ -42,6 +42,7 @@ from typing import Callable
 import polars as pl
 from needletail import parse_fastx_file
 
+from rolypoly.utils.bio.motif_features import merge_short_motifs
 from rolypoly.utils.bio.polars_fastx import RNA_FEATURE_TYPES, classify_rfam_feature
 
 try:
@@ -1235,7 +1236,18 @@ def attach_motifs(contigs, motifs_by_contig):
                     nt_from = length - offset - feature_to * 3 + 1
             nt_from = max(1, min(nt_from, length or nt_from))
             nt_to = max(1, min(nt_to, length or nt_to))
+            has_core = motif.get("feature_from") is not None and motif.get("feature_to") is not None
+            span_seq = re.sub(r"[-.\s]", "", str(motif.get("alignment") or ""))
+            core_text = str(motif.get("projected_residues") or "").split(";")[0].upper()
+            core_at = span_seq.upper().find(core_text) if core_text and has_core else -1
             placed.append({**motif,
+                           "frame": frame,
+                           "span_nt_from": int(min(context_nt_from, context_nt_to)),
+                           "span_nt_to": int(max(context_nt_from, context_nt_to)),
+                           "core_nt_ranges": [[int(min(nt_from, nt_to)), int(max(nt_from, nt_to))]] if has_core else [],
+                           "span_seq": span_seq,
+                           "core_idx": [[core_at, core_at + len(core_text)]] if core_at >= 0 else [],
+                           "support_count": 1,
                            "aa_from": int(motif["feature_from"]) if motif.get("feature_from") is not None else aa_from,
                            "aa_to": int(motif["feature_to"]) if motif.get("feature_to") is not None else aa_to,
                            "context_aa_from": aa_from, "context_aa_to": aa_to,
@@ -1250,7 +1262,8 @@ def attach_motifs(contigs, motifs_by_contig):
 
 def attach_projected_marker_motifs(contigs, marker_tables):
     """Attach projected marker features using their original translated query."""
-    from rolypoly.utils.bio.interval_ops import amino_to_nucleotide
+    from rolypoly.utils.bio.motif_features import select_motif_projections
+    from rolypoly.utils.bio.interval_ops import amino_to_nucleotide, nucleotide_frame
 
     by_contig = {contig["contig"]: contig for contig in contigs}
     for marker_path in marker_tables or []:
@@ -1258,42 +1271,51 @@ def attach_projected_marker_motifs(contigs, marker_tables):
         feature_path = marker_path.parent / "marker_evidence.tsv"
         if not feature_path.exists():
             continue
-        markers = read_hit_table(marker_path)
         features = read_hit_table(feature_path)
-        required_marker = {
-            "marker_path_id", "source_seq_id", "translation_nt_start",
-            "translation_nt_end", "strand", "nt_start", "nt_end",
+        placed_columns = {
+            "source_seq_id", "translation_nt_start", "translation_nt_end",
+            "strand", "nt_start", "nt_end",
         }
-        required_feature = {
-            "marker_path_id", "canonical_term_id", "projected_query_positions_1based",
-            "projected_query_residues", "projection_status",
-        }
-        if not required_marker.issubset(markers.columns) or not required_feature.issubset(features.columns):
-            logger.warning("Cannot place projected marker features from %s: missing coordinate columns", feature_path)
-            continue
-        markers = markers.with_columns(pl.col("marker_path_id").cast(pl.String))
-        features = features.with_columns(pl.col("marker_path_id").cast(pl.String))
-        if markers["marker_path_id"].n_unique() != markers.height:
-            raise ValueError(f"Duplicate marker_path_id in {marker_path}")
-        joined = features.join(markers, on="marker_path_id", how="inner", suffix="_marker")
-        for row in joined.iter_rows(named=True):
-            for identity in ("query_full_name", "hmm_full_name", "database_id"):
-                left, right = row.get(identity), row.get(f"{identity}_marker")
-                if left is not None and right is not None and str(left).strip().lower() != str(right).strip().lower():
-                    raise ValueError(
-                        f"Marker feature {row['marker_path_id']} disagrees with {identity} in {marker_path}"
-                    )
-            changed_span = any(
-                row.get(key) not in (None, "") and row.get(f"{key}_marker") not in (None, "")
-                and int(float(row[key])) != int(float(row[f"{key}_marker"]))
-                for key in ("q1", "q2", "hmm_from", "hmm_to")
-            )
-            if changed_span:
-                logger.warning(
-                    "Skipping marker feature %s: retained hit coordinates differ from the projected alignment",
-                    row["marker_path_id"],
-                )
+        if placed_columns.issubset(features.columns):
+            # Evidence carries its own coordinates: use every qualifying hit.
+            rows = select_motif_projections(features).iter_rows(named=True)
+        else:
+            markers = read_hit_table(marker_path)
+            required_marker = {
+                "marker_path_id", "source_seq_id", "translation_nt_start",
+                "translation_nt_end", "strand", "nt_start", "nt_end",
+            }
+            required_feature = {
+                "marker_path_id", "canonical_term_id", "projected_query_positions_1based",
+                "projected_query_residues", "projection_status",
+            }
+            if not required_marker.issubset(markers.columns) or not required_feature.issubset(features.columns):
+                logger.warning("Cannot place projected marker features from %s: missing coordinate columns", feature_path)
                 continue
+            markers = markers.with_columns(pl.col("marker_path_id").cast(pl.String))
+            features = features.with_columns(pl.col("marker_path_id").cast(pl.String))
+            if markers["marker_path_id"].n_unique() != markers.height:
+                raise ValueError(f"Duplicate marker_path_id in {marker_path}")
+            rows = features.join(markers, on="marker_path_id", how="inner", suffix="_marker").iter_rows(named=True)
+        for row in rows:
+            if "marker_path_id_marker" in row or "q1_marker" in row:
+                for identity in ("query_full_name", "hmm_full_name", "database_id"):
+                    left, right = row.get(identity), row.get(f"{identity}_marker")
+                    if left is not None and right is not None and str(left).strip().lower() != str(right).strip().lower():
+                        raise ValueError(
+                            f"Marker feature {row['marker_path_id']} disagrees with {identity} in {marker_path}"
+                        )
+                changed_span = any(
+                    row.get(key) not in (None, "") and row.get(f"{key}_marker") not in (None, "")
+                    and int(float(row[key])) != int(float(row[f"{key}_marker"]))
+                    for key in ("q1", "q2", "hmm_from", "hmm_to")
+                )
+                if changed_span:
+                    logger.warning(
+                        "Skipping marker feature %s: retained hit coordinates differ from the projected alignment",
+                        row["marker_path_id"],
+                    )
+                    continue
             term = str(row.get("canonical_term_id") or "")
             match = re.fullmatch(r"modern_structural:([A-G])", term)
             positions = str(row.get("projected_query_positions_1based") or "")
@@ -1307,20 +1329,43 @@ def attach_projected_marker_motifs(contigs, marker_tables):
                 query_positions = [int(value) for value in positions.split(";")]
                 aa_from = int(row.get("feature_query_start_1based") or min(query_positions))
                 aa_to = int(row.get("feature_query_end_1based") or max(query_positions))
+                aa_from, aa_to = min(aa_from, min(query_positions)), max(aa_to, max(query_positions))
                 nt_from, nt_to = amino_to_nucleotide(
                     aa_from, aa_to, row["translation_nt_start"],
+                    row["translation_nt_end"], row["strand"],
+                )
+                core_nt_from, core_nt_to = amino_to_nucleotide(
+                    min(query_positions), max(query_positions), row["translation_nt_start"],
                     row["translation_nt_end"], row["strand"],
                 )
             except (TypeError, ValueError, KeyError) as exc:
                 logger.warning("Cannot place marker feature %s: %s", row.get("marker_path_id"), exc)
                 continue
+            kept_positions = sorted(query_positions)
+            core_ranges, run_start = [], kept_positions[0]
+            for previous, current in zip(kept_positions, kept_positions[1:] + [None]):
+                if current is None or current != previous + 1:
+                    core_ranges.append((run_start, previous))
+                    run_start = current
+            core_nt_ranges = [
+                amino_to_nucleotide(a, b, row["translation_nt_start"], row["translation_nt_end"], row["strand"])
+                for a, b in core_ranges
+            ]
             motif = {
                 "letter": match.group(1), "source": "marker projection",
-                "frame": int(row["frame_id"]) if row.get("frame_id") not in (None, "") else None,
+                "frame": nucleotide_frame(nt_from, nt_to, row["strand"], contig.get("length") or 0),
                 "strand": int(row["strand"]),
                 "aa_from": aa_from, "aa_to": aa_to, "nt_from": nt_from, "nt_to": nt_to,
+                "core_nt_from": core_nt_from, "core_nt_to": core_nt_to,
+                "core_nt_ranges": [list(r) for r in core_nt_ranges],
+                "span_nt_from": nt_from, "span_nt_to": nt_to,
+                "span_seq": row.get("span_residues") or "",
+                "span_aa_from": int(row.get("span_query_start") or aa_from),
+                "core_idx": [[a - aa_from, b - aa_from + 1] for a, b in core_ranges],
+                "support_count": int(row.get("support_count") or 1),
                 "context_nt_from": int(row["nt_start"]), "context_nt_to": int(row["nt_end"]),
-                "context_aa_from": row.get("q1_marker"), "context_aa_to": row.get("q2_marker"),
+                "context_aa_from": row.get("q1_marker", row.get("q1")),
+                "context_aa_to": row.get("q2_marker", row.get("q2")),
                 "score": to_float(row.get("full_hmm_score"), None),
                 "evalue": to_float(row.get("full_hmm_evalue"), None),
                 "profile": row.get("hmm_full_name"), "database": row.get("database_id"),
@@ -1337,6 +1382,7 @@ def attach_projected_marker_motifs(contigs, marker_tables):
                 "feature_id": row.get("feature_id"),
                 "source_label": row.get("raw_source_label"),
                 "query_id": row.get("query_full_name"),
+                "supporting_profiles": row.get("supporting_profiles"),
             }
             entry = contig.setdefault("motifs", None)
             if entry is None:
@@ -2169,7 +2215,7 @@ def write_genome_maps(data, output, spec=None, palette=None,
         contigs = attach_nucleic(contigs, nucleic_map)
     if motifs is not None:
         contigs = attach_motifs(contigs, build_motifs_by_contig(motifs, motif_spec))
-    contigs = attach_projected_marker_motifs(contigs, marker_feature_tables)
+    contigs = merge_short_motifs(attach_projected_marker_motifs(contigs, marker_feature_tables))
     contigs = attach_filter_warnings(contigs, filter_warning_tables)
     apply_contig_metadata(contigs, original_ids, contig_lengths)
     contigs.sort(key=lambda c: -c["best_score"])
@@ -2182,7 +2228,7 @@ def write_genome_maps(data, output, spec=None, palette=None,
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(html, encoding="utf-8")
     if any(c.get("motifs") for c in contigs):
-        from rolypoly.utils.bio.motif_gff import write_motif_gff
+        from rolypoly.utils.bio.motif_features import write_motif_gff
         write_motif_gff(contigs, output.with_name(f"{output.stem}_motifs.gff3"))
     logger.info("genome_maps: wrote %s (%.0f KB, %d contigs)",
                 output, output.stat().st_size / 1024, len(contigs))
@@ -2316,7 +2362,7 @@ def write_report_for_dir(output_dir, output=None, *, title="RolyPoly — Genome 
             contigs = attach_nucleic(contigs, nucleic_map)
         if motif_tables:
             contigs = attach_motifs(contigs, build_motifs_by_contig(list(motif_tables)))
-        contigs = attach_projected_marker_motifs(contigs, marker_feature_tables)
+        contigs = merge_short_motifs(attach_projected_marker_motifs(contigs, marker_feature_tables))
         contigs = attach_filter_warnings(contigs, filter_warning_tables)
         apply_contig_metadata(contigs, original_ids, contig_lengths)
         contigs.sort(key=lambda c: -c["length"])
@@ -2328,7 +2374,7 @@ def write_report_for_dir(output_dir, output=None, *, title="RolyPoly — Genome 
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(html, encoding="utf-8")
         if any(c.get("motifs") for c in contigs):
-            from rolypoly.utils.bio.motif_gff import write_motif_gff
+            from rolypoly.utils.bio.motif_features import write_motif_gff
             write_motif_gff(contigs, output.with_name(f"{output.stem}_motifs.gff3"))
         logger.info("genome_maps: wrote %s (no protein table; %d contigs)", output, len(contigs))
         return output

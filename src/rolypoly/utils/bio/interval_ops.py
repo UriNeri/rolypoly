@@ -69,6 +69,22 @@ def amino_to_nucleotide(start, end, translation_start, translation_end, strand):
     return hi - end * 3 + 1, hi - (start - 1) * 3
 
 
+def nucleotide_frame(start, end, strand, contig_length):
+    """Signed reading frame (+1..+3 forward, -1..-3 reverse) of a nucleotide interval.
+
+    Frames follow the six-frame translation convention: forward frames are
+    counted from the contig start, reverse frames from the contig end. The frame
+    is derived from the coordinates, so it is the same for six-frame hits and
+    for hits on predicted ORFs.
+    """
+    lo, hi, direction = normalize_oriented_interval(start, end, strand)
+    if direction is None:
+        raise ValueError("Reading frame needs a known strand")
+    if direction == 1:
+        return (int(lo) - 1) % 3 + 1
+    return -((int(contig_length) - int(hi)) % 3 + 1)
+
+
 def nucleotide_to_amino(start, end, translation_start, translation_end, strand):
     """Invert a codon-aligned inclusive nucleotide interval; reject partial codons."""
     lo, hi, direction = normalize_oriented_interval(translation_start, translation_end, strand)
