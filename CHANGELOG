@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.8.8
+
+### Changed
+- Upgrade to `bbmapy` 0.0.59 (BBTools 40.07), which fixes a BBNorm reader failure on separate R1/R2 files with unequal mate lengths.
+
 ## v0.8.7
 
 ### Fixed
